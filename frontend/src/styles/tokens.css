@@ -1,0 +1,59 @@
+/* ==========================================================================
+   VIECGAN DESIGN TOKENS
+   ========================================================================== */
+
+:root {
+  /* Bảng màu chủ đạo */
+  --bg: #f7faf9;
+  --surface: #ffffff;
+  --line: #e2ebe8;
+  --border: #e2ebe8;
+  --muted: #64748b;
+  --ink: #0f172a;
+
+  --brand: #0f766e;
+  --brand2: #115e59;
+  --brand-light: #ecfdf5;
+  --brand-border: #a7f3d0;
+
+  --orange: #ea8a2b;
+  --orange2: #d97706;
+  --orange-light: #fffbeb;
+
+  --danger: #b91c1c;
+  --danger-light: #fef2f2;
+  --danger-border: #fca5a5;
+
+  --success: #047857;
+  --success-light: #ecfdf5;
+
+  /* Cỡ chữ tối thiểu 12px - không nhỏ hơn */
+  --t-xs: 12px;
+  --t-sm: 13px;
+  --t-md: 14px;
+  --t-base: 15px;
+  --t-lg: 16px;
+  --t-xl: 18px;
+  --t-2xl: 24px;
+  --t-3xl: 34px;
+
+  /* Khoảng cách */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-8: 32px;
+
+  /* Bo tròn góc */
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-full: 9999px;
+
+  /* Đổ bóng */
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 4px 14px rgba(15, 23, 42, 0.07);
+  --shadow-lg: 0 12px 35px rgba(15, 23, 42, 0.1);
+}

@@ -1,0 +1,15 @@
+{
+  "name": "do-an-ket-noi-viec-lam",
+  "version": "1.0.0",
+  "description": "Đồ án tốt nghiệp: Nền tảng kết nối việc làm ngắn hạn theo ca ViệcGần",
+  "private": true,
+  "scripts": {
+    "dev": "npm run dev --prefix frontend",
+    "server": "npm run dev --prefix backend",
+    "start": "npm run start --prefix backend",
+    "build": "npm run build --prefix frontend",
+    "install:all": "npm install --prefix backend && npm install --prefix frontend",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down"
+  }
+}
