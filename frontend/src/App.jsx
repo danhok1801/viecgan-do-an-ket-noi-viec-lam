@@ -42,11 +42,14 @@ import AdminApplications from './pages/admin/AdminApplications';
 import AdminReviews from './pages/admin/AdminReviews';
 import AdminMasterData from './pages/admin/AdminMasterData';
 import AdminSupport from './pages/admin/AdminSupport';
+import AdminReputation from './pages/admin/AdminReputation';
 
 // Shared modals
 import JobModal from './components/JobModal';
 import { EmployerReviewsModal } from './components/Modals';
 import SupportChatWidget from './components/SupportChatWidget';
+
+import AdvancedJobFilter, { DEFAULT_FILTERS, applyJobFilters } from './components/AdvancedJobFilter';
 
 /**
  * JobsWrapper: Cho trang tìm việc công khai /jobs
@@ -55,13 +58,8 @@ function JobsWrapper({ setSelectedJob }) {
   const { categories, locations } = useAuth();
   const [jobs, setJobs] = useState([]);
   const [jobsError, setJobsError] = useState('');
-  const [query, setQuery] = useState('');
-  const [area, setArea] = useState('Tất cả khu vực');
-  const [type, setType] = useState('Tất cả loại việc');
-  const [minPay, setMinPay] = useState('');
-  const [maxDistance, setMaxDistance] = useState(25);
-  const [onlyVerified, setOnlyVerified] = useState(false);
-  const [sortBy, setSortBy] = useState('nearest');
+  const [filters, setFilters] = useState({ ...DEFAULT_FILTERS, maxDistance: 25 });
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [favorites, setFavorites] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('viecgan_favs') || '[]');
@@ -74,10 +72,9 @@ function JobsWrapper({ setSelectedJob }) {
     setJobsError('');
     try {
       const params = new URLSearchParams();
-      if (query.trim()) params.set('q', query.trim());
-      if (area && area !== 'Tất cả khu vực') params.set('location', area);
-      if (type && type !== 'Tất cả loại việc') params.set('type', type);
-      if (minPay) params.set('minPay', minPay);
+      if (filters.query.trim()) params.set('q', filters.query.trim());
+      if (filters.area && filters.area !== 'Tất cả khu vực') params.set('location', filters.area);
+      if (filters.type && filters.type !== 'Tất cả loại việc') params.set('type', filters.type);
 
       const res = await api('/jobs?' + params.toString());
       setJobs((res.jobs || []).map(toJob));
@@ -85,7 +82,7 @@ function JobsWrapper({ setSelectedJob }) {
       setJobs([]);
       setJobsError(e.message || 'Không thể kết nối máy chủ.');
     }
-  }, [query, area, type, minPay]);
+  }, [filters.query, filters.area, filters.type]);
 
   useEffect(() => {
     loadJobs();
@@ -100,42 +97,35 @@ function JobsWrapper({ setSelectedJob }) {
   }, []);
 
   const filtered = useMemo(() => {
-    return jobs
-      .filter((j) => {
-        if (onlyVerified && !j.verified) return false;
-        if (maxDistance && j.distance > maxDistance) return false;
-        return true;
-      })
-      .sort((a, b) => {
-        if (sortBy === 'nearest') return (a.distance || 0) - (b.distance || 0);
-        if (sortBy === 'pay_desc') return (b.pay || 0) - (a.pay || 0);
-        if (sortBy === 'urgent') return (b.urgent ? 1 : 0) - (a.urgent ? 1 : 0);
-        return 0;
-      });
-  }, [jobs, onlyVerified, maxDistance, sortBy]);
+    return applyJobFilters(jobs, filters);
+  }, [jobs, filters]);
 
   return (
     <JobsPage
-      query={query}
-      setQuery={setQuery}
-      area={area}
-      setArea={setArea}
-      type={type}
-      setType={setType}
-      minPay={minPay}
-      setMinPay={setMinPay}
+      filters={filters}
+      setFilters={setFilters}
+      isFilterOpen={isFilterOpen}
+      setIsFilterOpen={setIsFilterOpen}
+      query={filters.query}
+      setQuery={(v) => setFilters((p) => ({ ...p, query: v }))}
+      area={filters.area}
+      setArea={(v) => setFilters((p) => ({ ...p, area: v }))}
+      type={filters.type}
+      setType={(v) => setFilters((p) => ({ ...p, type: v }))}
+      minPay={filters.payRange}
+      setMinPay={(v) => setFilters((p) => ({ ...p, payRange: v }))}
       filtered={filtered}
       favorites={favorites}
       toggleFav={toggleFav}
       setSelected={setSelectedJob}
       jobsError={jobsError}
       retry={loadJobs}
-      maxDistance={maxDistance}
-      setMaxDistance={setMaxDistance}
-      onlyVerified={onlyVerified}
-      setOnlyVerified={setOnlyVerified}
-      sortBy={sortBy}
-      setSortBy={setSortBy}
+      maxDistance={filters.maxDistance}
+      setMaxDistance={(v) => setFilters((p) => ({ ...p, maxDistance: v }))}
+      onlyVerified={filters.verifiedOnly}
+      setOnlyVerified={(v) => setFilters((p) => ({ ...p, verifiedOnly: v }))}
+      sortBy={filters.sortBy}
+      setSortBy={(v) => setFilters((p) => ({ ...p, sortBy: v }))}
       categories={categories}
       locations={locations}
     />
@@ -146,9 +136,11 @@ function JobsWrapper({ setSelectedJob }) {
  * HomeWrapper: Cho trang chủ công khai /
  */
 function HomeWrapper({ setSelectedJob }) {
+  const { categories, locations } = useAuth();
   const [jobs, setJobs] = useState([]);
   const [jobsError, setJobsError] = useState('');
-  const [query, setQuery] = useState('');
+  const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [favorites, setFavorites] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('viecgan_favs') || '[]');
@@ -178,16 +170,27 @@ function HomeWrapper({ setSelectedJob }) {
     });
   }, []);
 
+  const filtered = useMemo(() => {
+    return applyJobFilters(jobs, filters);
+  }, [jobs, filters]);
+
   return (
     <HomePage
-      query={query}
-      setQuery={setQuery}
-      filtered={jobs.filter((j) => !query || j.title?.toLowerCase().includes(query.toLowerCase()))}
+      filters={filters}
+      setFilters={setFilters}
+      isFilterOpen={isFilterOpen}
+      setIsFilterOpen={setIsFilterOpen}
+      query={filters.query}
+      setQuery={(v) => setFilters((p) => ({ ...p, query: v }))}
+      filtered={filtered}
+      allJobsCount={jobs.length}
       favorites={favorites}
       toggleFav={toggleFav}
       setSelected={setSelectedJob}
       jobsError={jobsError}
       retry={loadJobs}
+      categories={categories}
+      locations={locations}
     />
   );
 }
@@ -503,6 +506,16 @@ export default function App() {
             <RequireRole role="admin">
               <AdminLayout>
                 <AdminSupport />
+              </AdminLayout>
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/admin/reputation"
+          element={
+            <RequireRole role="admin">
+              <AdminLayout>
+                <AdminReputation />
               </AdminLayout>
             </RequireRole>
           }

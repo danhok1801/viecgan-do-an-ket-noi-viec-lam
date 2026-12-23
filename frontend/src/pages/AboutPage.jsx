@@ -25,12 +25,6 @@ export function AboutPage({ go: _go }) {
     { icon: 'bell', title: 'Thông báo tức thì', desc: 'Nhận thông báo ngay khi đơn ứng tuyển được duyệt hoặc khi có ứng viên mới ứng tuyển.' }
   ];
 
-  const team = [
-    { name: 'Nguyễn Văn An', role: 'Trưởng nhóm & Backend Architect', avatar: 'A' },
-    { name: 'Trần Thị Bích', role: 'Frontend & UI/UX Designer', avatar: 'B' },
-    { name: 'Lê Minh Cường', role: 'Database & DevOps Engineer', avatar: 'C' },
-    { name: 'Phạm Thu Dung', role: 'Business Analyst & QA Lead', avatar: 'D' }
-  ];
 
   const timeline = [
     { month: 'Giai đoạn 1', event: 'Khảo sát nhu cầu thị trường lao động ngắn hạn và phân tích yêu cầu (BRD/SRS)' },
@@ -161,29 +155,86 @@ export function AboutPage({ go: _go }) {
         </div>
       </section>
 
-      <section className="aboutSection">
-        <div className="container">
-          <div className="sectionHead centered" style={{ marginBottom: 32 }}>
-            <div>
-              <div className="eyebrow small">THÀNH VIÊN DỰ ÁN</div>
-              <h2>Đội ngũ thực hiện đồ án</h2>
-              <p style={{ color: 'var(--muted)', fontSize: 13, marginTop: 8 }}>
-                Khoa Công nghệ Thông tin & Hệ thống Thông tin Quản lý
-              </p>
+      <section className="aboutSection" style={{ background: '#f8fafc', padding: '60px 0' }}>
+        <div className="container" style={{ maxWidth: 850 }}>
+          <div
+            style={{
+              background: '#ffffff',
+              border: '1.5px solid #e2e8f0',
+              borderRadius: 20,
+              padding: '44px 32px',
+              boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.05)',
+              textAlign: 'center'
+            }}
+          >
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                fontSize: 15,
+                fontWeight: 800,
+                letterSpacing: '0.08em',
+                textTransform: 'uppercase',
+                color: '#0f766e',
+                background: '#ccfbf1',
+                padding: '6px 20px',
+                borderRadius: 9999,
+                border: '1px solid #99f6e4',
+                marginBottom: 16
+              }}
+            >
+              ĐỘI NGŨ THỰC HIỆN ĐỒ ÁN
             </div>
-          </div>
-          <div className="aboutTeamGrid">
-            {team.map((m, i) => (
-              <div key={i} className="aboutTeamCard">
-                <div className="profileAvatar aboutAvatar">{m.avatar}</div>
-                <h3>{m.name}</h3>
-                <span>{m.role}</span>
-              </div>
-            ))}
-          </div>
-          <div className="aboutAdvisor">
-            <Icon name="star" size={15} />
-            <span>Giảng viên hướng dẫn: <strong>TS. Nguyễn Thị Lan</strong> — Bộ môn Công nghệ Phần mềm</span>
+
+            <h2
+              style={{
+                fontSize: 30,
+                fontWeight: 800,
+                color: '#0f172a',
+                margin: '0 0 10px',
+                letterSpacing: '-0.5px'
+              }}
+            >
+              Sinh viên: <span style={{ color: '#0f766e' }}>Đỗ Quang Danh</span>
+            </h2>
+
+            <p
+              style={{
+                color: '#334155',
+                fontSize: 16,
+                fontWeight: 600,
+                margin: '0 0 28px',
+                lineHeight: 1.6
+              }}
+            >
+              Khoa Công nghệ Thông tin - Đại học Công nghệ Giao thông vận tải
+            </p>
+
+            <div
+              className="aboutAdvisor"
+              style={{
+                maxWidth: 620,
+                margin: '0 auto',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 12,
+                background: '#f0fdfa',
+                border: '1.5px solid #99f6e4',
+                borderRadius: 14,
+                padding: '16px 26px',
+                color: '#0f766e',
+                fontSize: 15,
+                boxShadow: '0 4px 12px rgba(15, 118, 110, 0.08)'
+              }}
+            >
+              <Icon name="star" size={20} />
+              <span style={{ color: '#134e4a', lineHeight: 1.5 }}>
+                Giảng viên hướng dẫn: <strong style={{ color: '#0f766e', fontSize: 16 }}>Thầy Lê Trung Kiên</strong> — Bộ môn Công nghệ thông tin
+              </span>
+            </div>
           </div>
         </div>
       </section>

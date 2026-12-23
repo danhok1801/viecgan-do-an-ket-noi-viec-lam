@@ -84,11 +84,16 @@ export function AuthProvider({ children }) {
     return userData;
   }, [notify]);
 
-  const handleLogout = useCallback(() => {
+  const handleLogout = useCallback((redirectPath = '/') => {
     localStorage.removeItem('viecgan_token');
     setUser(null);
     setUnreadCount(0);
-    notify('Đã đăng xuất an toàn khỏi tài khoản.');
+    sessionStorage.setItem('viecgan_logout_notice', 'Đã đăng xuất an toàn khỏi tài khoản.');
+    if (redirectPath) {
+      window.location.replace(redirectPath);
+    } else {
+      notify('Đã đăng xuất an toàn khỏi tài khoản.');
+    }
   }, [notify]);
 
   const switchRole = useCallback(async () => {
@@ -111,9 +116,14 @@ export function AuthProvider({ children }) {
   }, [notify]);
 
   useEffect(() => {
+    const notice = sessionStorage.getItem('viecgan_logout_notice');
+    if (notice) {
+      sessionStorage.removeItem('viecgan_logout_notice');
+      notify(notice);
+    }
     loadMe();
     loadMasterData();
-  }, [loadMe, loadMasterData]);
+  }, [loadMe, loadMasterData, notify]);
 
   return (
     <AuthContext.Provider

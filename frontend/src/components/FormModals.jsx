@@ -89,10 +89,21 @@ export function ProfileModal({ user, close, notify, onSaved }) {
   });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const avatarRef = React.useRef(null);
   const businessPhotoRef = React.useRef(null);
-  const frontRef = React.useRef(null);
-  const backRef = React.useRef(null);
+
+  // State đổi mật khẩu
+  const [passForm, setPassForm] = useState({
+    currentPassword: '',
+    newPassword: '',
+    confirmPassword: ''
+  });
+  const [showPass, setShowPass] = useState({
+    current: false,
+    new: false,
+    confirm: false
+  });
+  const [passBusy, setPassBusy] = useState(false);
+  const [passMsg, setPassMsg] = useState({ type: '', text: '' });
 
   const update = (k, v) => setForm((x) => ({ ...x, [k]: v }));
 
@@ -111,18 +122,84 @@ export function ProfileModal({ user, close, notify, onSaved }) {
     reader.readAsDataURL(file);
   };
 
-  const submit = async () => {
-    if (form.phone && (form.phone.length !== 10 || !form.phone.startsWith('0'))) {
-      setErr('Số điện thoại phải gồm đúng 10 chữ số và bắt đầu bằng số 0.');
+  const handleChangePassword = async (e) => {
+    e?.preventDefault?.();
+    setPassMsg({ type: '', text: '' });
+
+    if (!passForm.currentPassword) {
+      setPassMsg({ type: 'error', text: 'Vui lòng nhập mật khẩu hiện tại.' });
       return;
     }
+    if (!passForm.newPassword) {
+      setPassMsg({ type: 'error', text: 'Vui lòng nhập mật khẩu mới.' });
+      return;
+    }
+    if (passForm.newPassword.length < 6) {
+      setPassMsg({ type: 'error', text: 'Mật khẩu mới phải có tối thiểu 6 ký tự.' });
+      return;
+    }
+    if (passForm.newPassword !== passForm.confirmPassword) {
+      setPassMsg({ type: 'error', text: 'Xác nhận mật khẩu mới không khớp.' });
+      return;
+    }
+    if (passForm.currentPassword === passForm.newPassword) {
+      setPassMsg({ type: 'error', text: 'Mật khẩu mới không được trùng với mật khẩu hiện tại.' });
+      return;
+    }
+
+    try {
+      setPassBusy(true);
+      const res = await api('/me/password', {
+        method: 'PUT',
+        body: JSON.stringify({
+          currentPassword: passForm.currentPassword,
+          newPassword: passForm.newPassword,
+          confirmPassword: passForm.confirmPassword
+        })
+      });
+      setPassMsg({ type: 'success', text: res.message || 'Đổi mật khẩu tài khoản thành công!' });
+      notify?.(res.message || 'Đổi mật khẩu tài khoản thành công!');
+      setPassForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    } catch (err) {
+      setPassMsg({ type: 'error', text: err.message || 'Không thể đổi mật khẩu.' });
+    } finally {
+      setPassBusy(false);
+    }
+  };
+
+  const submit = async () => {
     setBusy(true);
     setErr('');
     try {
+      // 1. Cập nhật thông tin hồ sơ
       await api('/me/profile', { method: 'PUT', body: JSON.stringify(form) });
       const latest = await api('/me');
       onSaved?.(latest.user);
-      notify('Đã lưu thông tin hồ sơ thành công.');
+
+      // 2. Nếu người dùng có nhập form đổi mật khẩu thì thực hiện đổi luôn
+      if (passForm.currentPassword || passForm.newPassword || passForm.confirmPassword) {
+        if (!passForm.currentPassword || !passForm.newPassword) {
+          throw new Error('Vui lòng nhập đầy đủ mật khẩu hiện tại và mật khẩu mới.');
+        }
+        if (passForm.newPassword.length < 6) {
+          throw new Error('Mật khẩu mới phải có ít nhất 6 ký tự.');
+        }
+        if (passForm.newPassword !== passForm.confirmPassword) {
+          throw new Error('Xác nhận mật khẩu mới không khớp.');
+        }
+        await api('/me/password', {
+          method: 'PUT',
+          body: JSON.stringify({
+            currentPassword: passForm.currentPassword,
+            newPassword: passForm.newPassword,
+            confirmPassword: passForm.confirmPassword
+          })
+        });
+        notify('Đã lưu thông tin hồ sơ và đổi mật khẩu thành công.');
+      } else {
+        notify('Đã lưu thông tin hồ sơ thành công.');
+      }
+
       close();
     } catch (e) {
       setErr(e.message);
@@ -133,147 +210,149 @@ export function ProfileModal({ user, close, notify, onSaved }) {
 
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="modal authModal profileEditModal" style={{ maxHeight: '90vh', overflowY: 'auto' }}>
+      <div className="modal authModal profileEditModal" style={{ maxWidth: 560, width: '100%', maxHeight: '90vh', overflowY: 'auto' }}>
         <button className="closeBtn" onClick={close} type="button"><Icon name="close" /></button>
-        <h2>Cập nhật thông tin hồ sơ</h2>
-        <p>Email tài khoản: <strong>{user?.email}</strong></p>
+        <h2>{user?.role === 'employer' ? 'Chỉnh sửa thông tin cơ sở' : 'Chỉnh sửa thông tin cá nhân'}</h2>
+        <p>Email tài khoản: <strong>{user?.email}</strong> · Vai trò: <b>{user?.role === 'worker' ? 'Người lao động' : 'Nhà tuyển dụng'}</b></p>
 
-        {/* 1. Ảnh đại diện là ảnh chân dung áo có cổ */}
-        <label>Ảnh đại diện: Chân dung áo có cổ (Bắt buộc)</label>
-        <div className="avatarUploadWrap">
-          {form.avatarUrl ? (
-            <img src={form.avatarUrl} alt="Avatar" className="avatarThumb" style={{ objectFit: 'cover' }} />
-          ) : (
-            <div className="avatarThumb">👔</div>
-          )}
-          <div style={{ flex: 1 }}>
-            <div className="collarNotice">
-              👕 Ảnh chụp rõ mặt, áo có cổ lịch sự dùng làm ảnh đại diện hồ sơ và đối chiếu CCCD.
+        {/* THÔNG BÁO KHÓA THÔNG TIN ĐỊNH DANH CCCD */}
+        <div style={{
+          background: '#f8fafc',
+          border: '1px solid #cbd5e1',
+          borderRadius: 12,
+          padding: '12px 16px',
+          margin: '12px 0 18px',
+          fontSize: 13,
+          color: '#334155',
+          lineHeight: 1.5,
+          display: 'flex',
+          gap: 12,
+          alignItems: 'flex-start'
+        }}>
+          <span style={{ fontSize: 20 }}>🔒</span>
+          <div>
+            <strong style={{ color: '#0f172a' }}>Thông tin định danh CCCD đã được cố định:</strong>
+            <div style={{ marginTop: 2, color: '#475569', fontSize: 12 }}>
+              Ảnh đại diện (áo có cổ), ảnh 2 mặt CCCD, họ tên, số điện thoại, độ tuổi và địa chỉ được giữ nguyên theo hồ sơ đăng ký để Ban quản trị đối soát, phê duyệt và đảm bảo uy tín. Nếu cần đính chính thông tin pháp lý, vui lòng liên hệ Admin để được hỗ trợ.
             </div>
-            <div style={{ marginTop: 8, display: 'flex', gap: 8 }}>
-              <button
-                type="button"
-                className="outlineBtn"
-                style={{ fontSize: 12, padding: '5px 10px' }}
-                onClick={() => avatarRef.current?.click()}
-              >
-                {form.avatarUrl ? 'Đổi ảnh khác' : 'Tải ảnh từ máy'}
-              </button>
-              {form.avatarUrl && (
-                <button
-                  type="button"
-                  className="textBtn"
-                  style={{ fontSize: 12, color: '#ef4444' }}
-                  onClick={() => update('avatarUrl', '')}
-                >
-                  Xóa ảnh
-                </button>
+          </div>
+        </div>
+
+        {/* 1. KHỐI THÔNG TIN ĐỊNH DANH CỐ ĐỊNH (READ-ONLY) */}
+        <div style={{ background: '#f1f5f9', padding: '14px 16px', borderRadius: 12, marginBottom: 18, border: '1px solid #e2e8f0' }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span>🔒</span> Thông tin định danh đã xác thực (Không thể thay đổi)
+          </div>
+
+          {/* 1. Ảnh đại diện là ảnh chân dung áo có cổ */}
+          <label style={{ fontSize: 12, fontWeight: 600, color: '#475569' }}>
+            Ảnh đại diện: Chân dung áo có cổ (Cố định theo đăng ký)
+          </label>
+          <div className="avatarUploadWrap" style={{ background: '#ffffff', padding: '10px 14px', borderRadius: 10, border: '1px solid #cbd5e1', marginTop: 4 }}>
+            {form.avatarUrl ? (
+              <img src={form.avatarUrl} alt="Avatar" className="avatarThumb" style={{ objectFit: 'cover' }} />
+            ) : (
+              <div className="avatarThumb">👔</div>
+            )}
+            <div style={{ flex: 1 }}>
+              <div style={{ fontSize: 12, color: '#0f766e', fontWeight: 600 }}>
+                🔒 Ảnh chụp rõ mặt, áo có cổ lịch sự đã đăng ký
+              </div>
+              <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                Dùng đối chiếu Căn cước công dân và hiển thị làm ảnh nhận diện trên hệ thống.
+              </div>
+            </div>
+          </div>
+
+          {/* Họ tên & Địa chỉ */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 10, marginTop: 10 }}>
+            <div>
+              <label style={{ fontSize: 12, fontWeight: 600, color: '#475569' }}>Họ và tên 🔒</label>
+              <input
+                value={form.fullName}
+                readOnly
+                disabled
+                style={{ background: '#e2e8f0', color: '#334155', cursor: 'not-allowed', fontWeight: 600 }}
+              />
+            </div>
+          </div>
+
+          {/* Số điện thoại & Độ tuổi */}
+          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 10, marginTop: 10 }}>
+            <div>
+              <label style={{ fontSize: 12, fontWeight: 600, color: '#475569' }}>
+                Số điện thoại 🔒
+              </label>
+              <input
+                value={form.phone}
+                readOnly
+                disabled
+                style={{ background: '#e2e8f0', color: '#334155', cursor: 'not-allowed', fontWeight: 600 }}
+              />
+            </div>
+            <div>
+              <label style={{ fontSize: 12, fontWeight: 600, color: '#475569' }}>Độ tuổi 🔒</label>
+              <input
+                value={form.age ? `${form.age} tuổi` : ''}
+                readOnly
+                disabled
+                style={{ background: '#e2e8f0', color: '#334155', cursor: 'not-allowed', fontWeight: 600 }}
+              />
+            </div>
+          </div>
+
+          {/* Địa chỉ */}
+          <div style={{ marginTop: 10 }}>
+            <label style={{ fontSize: 12, fontWeight: 600, color: '#475569' }}>Địa chỉ thường trú / Trụ sở 🔒</label>
+            <input
+              value={form.address || 'Chưa cập nhật'}
+              readOnly
+              disabled
+              style={{ background: '#e2e8f0', color: '#334155', cursor: 'not-allowed', fontWeight: 600 }}
+            />
+          </div>
+
+          {/* CCCD 2 mặt (Cố định, không cho chọn lại) */}
+          <label style={{ marginTop: 12, display: 'block', fontSize: 12, fontWeight: 600, color: '#475569' }}>
+            Ảnh Căn cước công dân (CCCD 2 mặt) 🔒
+          </label>
+          <div className="cccdGrid" style={{ marginTop: 4 }}>
+            <div className={`uploadCard ${form.idCardFront ? 'hasImage' : ''}`} style={{ cursor: 'default' }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: '#334155' }}>
+                🪪 CCCD Mặt trước
+              </div>
+              {form.idCardFront ? (
+                <div className="uploadPreviewBox">
+                  <img src={form.idCardFront} alt="CCCD Mặt trước" />
+                </div>
+              ) : (
+                <div style={{ padding: '20px 0', color: '#64748b', fontSize: 11 }}>
+                  Chưa có ảnh mặt trước
+                </div>
+              )}
+            </div>
+
+            <div className={`uploadCard ${form.idCardBack ? 'hasImage' : ''}`} style={{ cursor: 'default' }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: '#334155' }}>
+                🪪 CCCD Mặt sau
+              </div>
+              {form.idCardBack ? (
+                <div className="uploadPreviewBox">
+                  <img src={form.idCardBack} alt="CCCD Mặt sau" />
+                </div>
+              ) : (
+                <div style={{ padding: '20px 0', color: '#64748b', fontSize: 11 }}>
+                  Chưa có ảnh mặt sau
+                </div>
               )}
             </div>
           </div>
-          <input
-            type="file"
-            ref={avatarRef}
-            accept="image/*"
-            style={{ display: 'none' }}
-            onChange={(e) => handleFile(e, 'avatarUrl')}
-          />
         </div>
 
-        <label>Họ và tên</label>
-        <input
-          value={form.fullName}
-          onChange={(e) => update('fullName', e.target.value)}
-          maxLength={120}
-        />
-
-        {/* 2. Số điện thoại & Độ tuổi */}
-        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 10 }}>
-          <div>
-            <label>
-              Số điện thoại <small style={{ color: form.phone.length === 10 ? '#0f766e' : '#b42318' }}>({form.phone.length}/10 số)</small>
-            </label>
-            <input
-              value={form.phone}
-              onChange={(e) => update('phone', e.target.value.replace(/\D/g, '').slice(0, 10))}
-              placeholder="0912345678"
-              type="tel"
-            />
-          </div>
-          <div>
-            <label>Độ tuổi</label>
-            <input
-              value={form.age}
-              onChange={(e) => update('age', e.target.value)}
-              type="number"
-              min="16"
-              max="80"
-            />
-          </div>
+        {/* 2. KHỐI THÔNG TIN CHO PHÉP ĐIỀU CHỈNH */}
+        <div style={{ fontSize: 13, fontWeight: 700, color: '#0f766e', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span>✏️</span> Thông tin có thể cập nhật
         </div>
-
-        {/* 3. Tải CCCD 2 mặt */}
-        <label style={{ marginTop: 10, display: 'block' }}>
-          Căn cước công dân (CCCD 2 mặt)
-        </label>
-        <div className="cccdGrid">
-          <div
-            className={`uploadCard ${form.idCardFront ? 'hasImage' : ''}`}
-            onClick={() => frontRef.current?.click()}
-          >
-            <div style={{ fontSize: 12, fontWeight: 700, color: '#334155' }}>
-              🪪 CCCD Mặt trước
-            </div>
-            {form.idCardFront ? (
-              <div className="uploadPreviewBox">
-                <img src={form.idCardFront} alt="CCCD Mặt trước" />
-              </div>
-            ) : (
-              <div style={{ padding: '20px 0', color: '#64748b', fontSize: 11 }}>
-                Nhấp để tải mặt trước
-              </div>
-            )}
-            <input
-              type="file"
-              ref={frontRef}
-              accept="image/*"
-              style={{ display: 'none' }}
-              onChange={(e) => handleFile(e, 'idCardFront')}
-            />
-          </div>
-
-          <div
-            className={`uploadCard ${form.idCardBack ? 'hasImage' : ''}`}
-            onClick={() => backRef.current?.click()}
-          >
-            <div style={{ fontSize: 12, fontWeight: 700, color: '#334155' }}>
-              🪪 CCCD Mặt sau
-            </div>
-            {form.idCardBack ? (
-              <div className="uploadPreviewBox">
-                <img src={form.idCardBack} alt="CCCD Mặt sau" />
-              </div>
-            ) : (
-              <div style={{ padding: '20px 0', color: '#64748b', fontSize: 11 }}>
-                Nhấp để tải mặt sau
-              </div>
-            )}
-            <input
-              type="file"
-              ref={backRef}
-              accept="image/*"
-              style={{ display: 'none' }}
-              onChange={(e) => handleFile(e, 'idCardBack')}
-            />
-          </div>
-        </div>
-
-        <label style={{ marginTop: 10, display: 'block' }}>Địa chỉ</label>
-        <input
-          value={form.address}
-          onChange={(e) => update('address', e.target.value)}
-          maxLength={300}
-        />
 
         {user?.role === 'worker' ? (
           <>
@@ -360,6 +439,152 @@ export function ProfileModal({ user, close, notify, onSaved }) {
           </>
         )}
 
+        {/* 3. KHỐI ĐỔI MẬT KHẨU TÀI KHOẢN */}
+        <div style={{ marginTop: 22, paddingTop: 18, borderTop: '1px solid #e2e8f0' }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: '#0f766e', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span>🔐</span> Đổi mật khẩu tài khoản
+          </div>
+          <p style={{ fontSize: 12, color: '#64748b', margin: '0 0 12px 0', lineHeight: 1.5 }}>
+            Nhập mật khẩu hiện tại và mật khẩu mới (tối thiểu 6 ký tự) nếu bạn muốn thay đổi.
+          </p>
+
+          <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 12, padding: '14px 16px' }}>
+            {/* Mật khẩu hiện tại */}
+            <div style={{ marginBottom: 10 }}>
+              <label style={{ fontSize: 12, fontWeight: 600, color: '#334155', display: 'block', marginBottom: 4 }}>
+                Mật khẩu hiện tại
+              </label>
+              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                <input
+                  type={showPass.current ? 'text' : 'password'}
+                  value={passForm.currentPassword}
+                  onChange={(e) => setPassForm(p => ({ ...p, currentPassword: e.target.value }))}
+                  placeholder="Nhập mật khẩu đang sử dụng"
+                  style={{ width: '100%', paddingRight: 38, background: '#ffffff', boxSizing: 'border-box' }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPass(p => ({ ...p, current: !p.current }))}
+                  style={{
+                    position: 'absolute',
+                    right: 8,
+                    background: 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontSize: 14,
+                    color: '#64748b',
+                    padding: 4
+                  }}
+                  title={showPass.current ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                >
+                  {showPass.current ? '👁️' : '🙈'}
+                </button>
+              </div>
+            </div>
+
+            {/* Mật khẩu mới & Xác nhận */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10, marginBottom: 10 }}>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, color: '#334155', display: 'block', marginBottom: 4 }}>
+                  Mật khẩu mới
+                </label>
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                  <input
+                    type={showPass.new ? 'text' : 'password'}
+                    value={passForm.newPassword}
+                    onChange={(e) => setPassForm(p => ({ ...p, newPassword: e.target.value }))}
+                    placeholder="Tối thiểu 6 ký tự"
+                    style={{ width: '100%', paddingRight: 38, background: '#ffffff', boxSizing: 'border-box' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPass(p => ({ ...p, new: !p.new }))}
+                    style={{
+                      position: 'absolute',
+                      right: 8,
+                      background: 'none',
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontSize: 14,
+                      color: '#64748b',
+                      padding: 4
+                    }}
+                    title={showPass.new ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  >
+                    {showPass.new ? '👁️' : '🙈'}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, color: '#334155', display: 'block', marginBottom: 4 }}>
+                  Xác nhận mật khẩu mới
+                </label>
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                  <input
+                    type={showPass.confirm ? 'text' : 'password'}
+                    value={passForm.confirmPassword}
+                    onChange={(e) => setPassForm(p => ({ ...p, confirmPassword: e.target.value }))}
+                    placeholder="Nhập lại mật khẩu mới"
+                    style={{ width: '100%', paddingRight: 38, background: '#ffffff', boxSizing: 'border-box' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPass(p => ({ ...p, confirm: !p.confirm }))}
+                    style={{
+                      position: 'absolute',
+                      right: 8,
+                      background: 'none',
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontSize: 14,
+                      color: '#64748b',
+                      padding: 4
+                    }}
+                    title={showPass.confirm ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  >
+                    {showPass.confirm ? '👁️' : '🙈'}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {passMsg.text && (
+              <div style={{
+                padding: '8px 12px',
+                borderRadius: 8,
+                fontSize: 12.5,
+                margin: '8px 0 10px',
+                background: passMsg.type === 'success' ? '#f0fdf4' : '#fef2f2',
+                color: passMsg.type === 'success' ? '#166534' : '#b91c1c',
+                border: `1px solid ${passMsg.type === 'success' ? '#bbf7d0' : '#fecaca'}`
+              }}>
+                {passMsg.type === 'success' ? '✓ ' : '✕ '} {passMsg.text}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
+              <button
+                type="button"
+                className="miniBtn"
+                style={{
+                  background: (!passForm.currentPassword || !passForm.newPassword) ? '#cbd5e1' : '#0f766e',
+                  color: '#ffffff',
+                  padding: '7px 16px',
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  borderRadius: 8,
+                  cursor: (!passForm.currentPassword || !passForm.newPassword) ? 'not-allowed' : 'pointer'
+                }}
+                disabled={passBusy || !passForm.currentPassword || !passForm.newPassword}
+                onClick={handleChangePassword}
+              >
+                {passBusy ? 'Đang cập nhật...' : 'Cập nhật mật khẩu'}
+              </button>
+            </div>
+          </div>
+        </div>
+
         {err && <div className="formError" style={{ margin: '10px 0' }}>{err}</div>}
 
         <div className="modalActions">
@@ -374,17 +599,20 @@ export function ProfileModal({ user, close, notify, onSaved }) {
 }
 
 import MapLocationPicker from './MapLocationPicker.jsx';
+import { isWithinVietnam } from './map/LeafletFix.js';
 
 export function PostModal({ close, notify, onCreated, categories = [], locations = [] }) {
   const { user } = useAuth();
+  const todayStr = new Date().toISOString().split('T')[0];
+  const [shiftDate, setShiftDate] = useState(todayStr);
   const [form, setForm] = useState({
     title: '',
     jobType: categories[0]?.name || 'Nhà hàng',
-    location: '',
+    location: user?.business_address || user?.address || '54 Phố Triều Khúc, Phường Thanh Xuân Nam, Quận Thanh Xuân, Hà Nội',
     phone: user?.phone || '',
-    latitude: null,
-    longitude: null,
-    mapUrl: '',
+    latitude: 20.985651,
+    longitude: 105.797204,
+    mapUrl: 'https://www.google.com/maps/search/?api=1&query=20.985651,105.797204',
     slots: 1,
     shift: '',
     pay: '',
@@ -397,9 +625,16 @@ export function PostModal({ close, notify, onCreated, categories = [], locations
   const update = (k, v) => setForm((x) => ({ ...x, [k]: v }));
 
   const submit = async () => {
-    const computedShift = `${startTime} – ${endTime}`;
-    if (!form.title || !form.location || !startTime || !endTime || !form.pay || !form.description) {
+    if (!form.title || !form.location || !shiftDate || !startTime || !endTime || !form.pay || !form.description) {
       notify('Vui lòng điền đầy đủ các thông tin bắt buộc.');
+      return;
+    }
+
+    let lat = form.latitude ? Number(form.latitude) : 20.985651;
+    let lng = form.longitude ? Number(form.longitude) : 105.797204;
+
+    if (!isWithinVietnam(lat, lng)) {
+      notify('Vị trí làm việc đã chọn nằm ngoài lãnh thổ Việt Nam. Vui lòng chọn địa điểm trong nước.');
       return;
     }
 
@@ -409,6 +644,17 @@ export function PostModal({ close, notify, onCreated, categories = [], locations
       return;
     }
 
+    // Tính toán shift_start_at và shift_end_at
+    const startIso = `${shiftDate}T${startTime}:00`;
+    let endIso = `${shiftDate}T${endTime}:00`;
+    if (endTime <= startTime) {
+      const nextDay = new Date(new Date(shiftDate).getTime() + 86400000).toISOString().split('T')[0];
+      endIso = `${nextDay}T${endTime}:00`;
+    }
+
+    const dateFormatted = new Date(shiftDate).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
+    const computedShift = `${startTime} – ${endTime} (${dateFormatted})`;
+
     setBusy(true);
     try {
       await api('/jobs', {
@@ -417,10 +663,12 @@ export function PostModal({ close, notify, onCreated, categories = [], locations
           ...form,
           phone: cleanPhone,
           shift: computedShift,
+          shiftStartAt: new Date(startIso).toISOString(),
+          shiftEndAt: new Date(endIso).toISOString(),
           pay: Number(form.pay),
           slots: Number(form.slots),
-          latitude: form.latitude,
-          longitude: form.longitude,
+          latitude: lat,
+          longitude: lng,
           mapUrl: form.mapUrl || (form.location ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(form.location)}` : '')
         })
       });
@@ -434,6 +682,8 @@ export function PostModal({ close, notify, onCreated, categories = [], locations
     }
   };
 
+  const isYeu = user?.reputation_level === 'yeu' || (user?.reputation_score !== undefined && user?.reputation_score < 30);
+
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div className="modal postModal" style={{ width: 'min(720px, 100%)', maxHeight: '92vh', overflowY: 'auto' }}>
@@ -444,6 +694,26 @@ export function PostModal({ close, notify, onCreated, categories = [], locations
           </div>
           <button className="closeBtn" onClick={close}><Icon name="close" /></button>
         </div>
+
+        {isYeu && (
+          <div style={{
+            background: '#fff1f2',
+            border: '1px solid #fecdd3',
+            borderRadius: 10,
+            padding: '10px 14px',
+            marginBottom: 16,
+            fontSize: 13,
+            color: '#9f1239',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10
+          }}>
+            <span>⚠️</span>
+            <div>
+              <strong>Lưu ý quy chế uy tín (Mức Yếu):</strong> Tài khoản của bạn có điểm uy tín &lt; 30. Hệ thống giới hạn tối đa <strong>1 tin tuyển dụng mở cùng lúc</strong>.
+            </div>
+          </div>
+        )}
 
         <div className="formGrid">
           <label className="wide">
@@ -498,11 +768,11 @@ export function PostModal({ close, notify, onCreated, categories = [], locations
             />
           </label>
 
-          {/* Ô NHẬP ĐỊA CHỈ & BẢN ĐỒ GOOGLE MAPS TRỰC TIẾP */}
+          {/* Ô NHẬP ĐỊA CHỈ & BẢN ĐỒ OPENSTREETMAP TRỰC TIẾP */}
           <div className="wide" style={{ margin: '8px 0 12px' }}>
             <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <span>📍 Địa điểm làm việc & Bản đồ Google Maps</span>
-              <span style={{ fontSize: 11, color: '#0f766e', fontWeight: 500 }}>Gợi ý địa chỉ & xem Google Maps trực tiếp</span>
+              <span>📍 Địa điểm làm việc & Bản đồ vị trí</span>
+              <span style={{ fontSize: 11, color: '#0f766e', fontWeight: 500 }}>Gợi ý địa chỉ tiếng Việt & bấm/kéo ghim trên bản đồ</span>
             </label>
             <MapLocationPicker
               value={form.location}
@@ -519,6 +789,55 @@ export function PostModal({ close, notify, onCreated, categories = [], locations
                 }));
               }}
             />
+          </div>
+
+          {/* NGÀY LÀM VIỆC CỦA CA */}
+          <div className="wide" style={{ margin: '4px 0 10px' }}>
+            <label style={{ marginBottom: 6, display: 'block' }}>
+              📅 Ngày làm việc <span style={{ color: '#ef4444' }}>*</span>
+            </label>
+            <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+              <input
+                type="date"
+                value={shiftDate}
+                min={todayStr}
+                onChange={(e) => setShiftDate(e.target.value)}
+                required
+                style={{ padding: '9px 12px', fontSize: 13, minWidth: 180 }}
+              />
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <span style={{ fontSize: 11, color: '#64748b' }}>Chọn nhanh:</span>
+                {[
+                  { label: 'Hôm nay', offset: 0 },
+                  { label: 'Ngày mai', offset: 1 },
+                  { label: 'Ngày kia', offset: 2 }
+                ].map((d) => {
+                  const targetDate = new Date();
+                  targetDate.setDate(targetDate.getDate() + d.offset);
+                  const str = targetDate.toISOString().split('T')[0];
+                  const isSel = shiftDate === str;
+                  return (
+                    <button
+                      key={d.label}
+                      type="button"
+                      onClick={() => setShiftDate(str)}
+                      style={{
+                        fontSize: 11,
+                        padding: '4px 10px',
+                        background: isSel ? '#0f766e' : '#f1f5f9',
+                        color: isSel ? '#ffffff' : '#334155',
+                        border: '1px solid #cbd5e1',
+                        borderRadius: 12,
+                        cursor: 'pointer',
+                        fontWeight: isSel ? 600 : 400
+                      }}
+                    >
+                      {d.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           {/* KHUNG GIỜ LÀM VIỆC: 2 MỤC CHỌN GIỜ RIÊNG BIỆT (TỪ MẤY GIỜ ĐẾN MẤY GIỜ) */}

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { api, formatMoney, buildGoogleMapsUrl, buildDirectionsUrl } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import Icon from '../../components/Icon';
+import MapView from '../../components/map/MapView';
 
 export default function AdminJobs() {
   const { notify } = useAuth();
@@ -581,56 +582,16 @@ export default function AdminJobs() {
                 </span>
               </div>
 
-              {/* Dòng 10: Tọa độ & Bản đồ Google Maps */}
-              <div style={{ display: 'flex', borderBottom: '1px dashed #cbd5e1', paddingBottom: 8 }}>
-                <span style={{ width: 190, color: '#64748b', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span>🗺️</span> Bản đồ & Chỉ đường:
+              {/* Dòng 10: Tọa độ & Bản đồ OpenStreetMap */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderBottom: '1px dashed #cbd5e1', paddingBottom: 12 }}>
+                <span style={{ color: '#64748b', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span>🗺️</span> Vị trí địa lý & Bản đồ kiểm duyệt:
                 </span>
-                <div style={{ flex: 1 }}>
+                <div style={{ width: '100%', marginTop: 4 }}>
                   {inspectingJob.latitude && inspectingJob.longitude ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <span style={{ fontSize: 13, color: '#475569' }}>
-                        Tọa độ GPS: <b>{Number(inspectingJob.latitude).toFixed(6)}, {Number(inspectingJob.longitude).toFixed(6)}</b>
-                      </span>
-                      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                        <a
-                          href={inspectingJob.map_url || buildGoogleMapsUrl(inspectingJob.latitude, inspectingJob.longitude)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="miniBtn"
-                          style={{
-                            background: '#eff6ff',
-                            color: '#1d4ed8',
-                            border: '1px solid #bfdbfe',
-                            textDecoration: 'none',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4
-                          }}
-                        >
-                          🗺️ Mở vị trí trên Google Maps ↗
-                        </a>
-                        <a
-                          href={buildDirectionsUrl(inspectingJob.latitude, inspectingJob.longitude)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="miniBtn"
-                          style={{
-                            background: '#f0fdf4',
-                            color: '#15803d',
-                            border: '1px solid #bbf7d0',
-                            textDecoration: 'none',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4
-                          }}
-                        >
-                          🧭 Chỉ đường tới nơi làm việc ↗
-                        </a>
-                      </div>
-                    </div>
+                    <MapView job={inspectingJob} height={200} showDirections={true} />
                   ) : (
-                    <span style={{ color: '#94a3b8', fontStyle: 'italic' }}>Chưa có dữ liệu tọa độ bản đồ</span>
+                    <span style={{ color: '#94a3b8', fontStyle: 'italic', fontSize: 13 }}>Chưa có dữ liệu tọa độ bản đồ cho tin này</span>
                   )}
                 </div>
               </div>

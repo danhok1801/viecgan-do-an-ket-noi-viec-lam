@@ -13,19 +13,7 @@ export default function WorkerLayout({ children }) {
   const [showNotifications, setShowNotifications] = useState(false);
 
   const onLogout = () => {
-    handleLogout();
-    navigate('/');
-  };
-
-  const handleSwitchToEmployer = async () => {
-    const res = await switchRole();
-    if (res.success) {
-      navigate('/employer');
-    } else if (res.canRegister) {
-      if (window.confirm('Bạn chưa có tài khoản Nhà tuyển dụng. Bạn có muốn đăng ký ngay với cùng Email và SĐT này không? (Thông tin cơ sở sẽ tách biệt hoàn toàn)')) {
-        navigate('/login?mode=register&role=employer');
-      }
-    }
+    handleLogout('/');
   };
 
   return (
@@ -129,6 +117,8 @@ export default function WorkerLayout({ children }) {
                 </span>
               )}
             </Link>
+
+
 
             {/* Badge vai trò Người lao động với icon */}
             <span

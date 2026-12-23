@@ -141,6 +141,30 @@ export function CandidateModal({ candidate, close, accept, reject, onReview, onR
         <h2>{candidate.full_name}</h2>
         <p>{candidate.email} {candidate.phone ? `· ${candidate.phone}` : ''} {candidate.age ? `· ${candidate.age} tuổi` : ''}</p>
 
+        {candidate.worker_is_working && (
+          <div
+            style={{
+              background: '#fff7ed',
+              border: '1px solid #fed7aa',
+              borderRadius: 10,
+              padding: '10px 14px',
+              margin: '10px 0',
+              fontSize: 12.5,
+              color: '#c2410c',
+              textAlign: 'left',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8
+            }}
+          >
+            <span style={{ fontSize: 20 }}>💼</span>
+            <div>
+              <b>Trạng thái: 💼 Đang trong ca làm việc</b>
+              <div>{candidate.worker_working_job_info ? `Ứng viên hiện đang nhận ca: ${candidate.worker_working_job_info}` : 'Ứng viên hiện đang trong ca làm việc tại một cơ sở khác.'}</div>
+            </div>
+          </div>
+        )}
+
         {showZoom && candidate.avatar_url && (
           <div
             className="overlay"
@@ -204,9 +228,15 @@ export function CandidateModal({ candidate, close, accept, reject, onReview, onR
         {candidate.status === 'pending' ? (
           <div className="modalActions">
             <button className="outlineBtn dangerBtn" onClick={reject}>Từ chối</button>
-            <button className="primaryBtn large" onClick={accept}>
-              Nhận ứng viên <Icon name="check" size={16} />
-            </button>
+            {(candidate.job_accepted_count >= candidate.slots || candidate.job_status === 'filled') ? (
+              <button className="outlineBtn" disabled style={{ opacity: 0.6, cursor: 'not-allowed' }}>
+                🔒 Ca đã đủ người
+              </button>
+            ) : (
+              <button className="primaryBtn large" onClick={accept}>
+                Nhận ứng viên <Icon name="check" size={16} />
+              </button>
+            )}
           </div>
         ) : candidate.status === 'accepted' ? (
           <div className="modalActions">

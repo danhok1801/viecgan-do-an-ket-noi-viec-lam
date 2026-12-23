@@ -1,8 +1,13 @@
-import React from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Icon } from '../components/Icon.jsx';
-import { JobRow } from '../components/JobCard.jsx';
+import { JobCard, JobRow } from '../components/JobCard.jsx';
+import AdvancedJobFilter, { DEFAULT_FILTERS, countActiveFilters } from '../components/AdvancedJobFilter.jsx';
+import SidebarJobFilter from '../components/SidebarJobFilter.jsx';
+import Pagination from '../components/Pagination.jsx';
 
 export function JobsPage({
+  filters, setFilters,
+  isFilterOpen, setIsFilterOpen,
   query, setQuery,
   area, setArea,
   type, setType,
@@ -14,6 +19,26 @@ export function JobsPage({
   sortBy, setSortBy,
   categories = [], locations = []
 }) {
+  const [currentPage, setCurrentPage] = useState(1);
+  const PAGE_SIZE = 12; // 1 dòng 3 việc x 4 dòng = 12 việc / trang
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filters, filtered.length]);
+
+  const totalPages = Math.ceil(filtered.length / PAGE_SIZE) || 1;
+  const paginatedJobs = useMemo(() => {
+    const startIndex = (currentPage - 1) * PAGE_SIZE;
+    return filtered.slice(startIndex, startIndex + PAGE_SIZE);
+  }, [filtered, currentPage]);
+
+  const handlePageChange = (newPage) => {
+    if (newPage >= 1 && newPage <= totalPages) {
+      setCurrentPage(newPage);
+      const el = document.getElementById('jobs-page-results');
+      if (el) el.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
   return (
     <main className="page">
       <div className="container">
@@ -36,7 +61,7 @@ export function JobsPage({
             />
           </div>
           <select value={area} onChange={(e) => setArea(e.target.value)}>
-            <option>Tất cả khu vực</option>
+            <option value="Tất cả khu vực">Tất cả khu vực</option>
             {locations && locations.length > 0 ? (
               locations.map((loc) => (
                 <option key={loc.id} value={loc.name}>{loc.name}</option>
@@ -54,7 +79,7 @@ export function JobsPage({
             )}
           </select>
           <select value={type} onChange={(e) => setType(e.target.value)}>
-            <option>Tất cả loại việc</option>
+            <option value="Tất cả loại việc">Tất cả loại việc</option>
             {categories && categories.length > 0 ? (
               categories.map((cat) => (
                 <option key={cat.id} value={cat.name}>{cat.name}</option>
@@ -69,54 +94,74 @@ export function JobsPage({
               </>
             )}
           </select>
-          <select value={minPay} onChange={(e) => setMinPay(e.target.value)}>
-            <option value="">Tất cả mức lương</option>
-            <option value="150000">Từ 150.000đ/ca</option>
-            <option value="200000">Từ 200.000đ/ca</option>
-            <option value="250000">Từ 250.000đ/ca</option>
-            <option value="300000">Từ 300.000đ/ca</option>
+          <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+            <option value="nearest">Gần tôi nhất</option>
+            <option value="pay_desc">Lương cao nhất</option>
+            <option value="urgent">Cần gấp trước</option>
+            <option value="newest">Mới nhất</option>
           </select>
+          {setFilters && (
+            <button
+              type="button"
+              onClick={() => setIsFilterOpen && setIsFilterOpen(!isFilterOpen)}
+              style={{
+                padding: '8px 14px',
+                borderRadius: 8,
+                border: isFilterOpen ? '1.5px solid var(--brand, #0f766e)' : '1px solid #cbd5e1',
+                background: isFilterOpen ? '#f0fdfa' : '#ffffff',
+                color: isFilterOpen ? 'var(--brand, #0f766e)' : '#334155',
+                fontWeight: 600,
+                fontSize: 13,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6
+              }}
+            >
+              <Icon name="sliders" size={15} />
+              <span>Bộ lọc nâng cao</span>
+              {filters && countActiveFilters(filters) > 0 && (
+                <span
+                  style={{
+                    background: 'var(--brand, #0f766e)',
+                    color: '#ffffff',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    borderRadius: '50%',
+                    width: 18,
+                    height: 18,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginLeft: 2
+                  }}
+                >
+                  {countActiveFilters(filters)}
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
-        <div className="contentSplit">
-          {/* Cột lọc bên trái */}
-          <aside className="filterPanel">
-            <b><Icon name="filter" /> Bộ lọc nâng cao</b>
-
-            <label>Bán kính khoảng cách</label>
-            <div className="filterChips">
-              {[3, 5, 7, 100].map((n) => (
-                <button
-                  key={n}
-                  className={maxDistance === n ? 'selected' : ''}
-                  onClick={() => setMaxDistance(n)}
-                >
-                  {n === 100 ? 'Tất cả' : `≤ ${n} km`}
-                </button>
-              ))}
-            </div>
-
-            <label>Uy tín nhà tuyển dụng</label>
-            <div className="checkLine">
-              <input
-                type="checkbox"
-                checked={onlyVerified}
-                onChange={(e) => setOnlyVerified(e.target.checked)}
-              />
-              Chỉ hiện cơ sở đã xác thực
-            </div>
-
-            <div className="safeBox">
-              <Icon name="shield" />
-              <div>
-                <b>Ưu tiên việc làm an toàn</b>
-                <p>Nền tảng kiểm duyệt thông tin và cam kết trả lương đúng hẹn.</p>
-              </div>
-            </div>
-          </aside>
+        <div className="contentSplit" style={{ marginTop: 20 }}>
+          {/* CỘT LỌC NÂNG CAO BÊN TRÁI THAY THẾ BỘ LỌC NHANH */}
+          {filters && setFilters ? (
+            <SidebarJobFilter
+              filters={filters}
+              setFilters={setFilters}
+              categories={categories}
+              locations={locations}
+              totalResults={filtered.length}
+              onReset={() => setFilters(DEFAULT_FILTERS)}
+            />
+          ) : (
+            <aside className="filterPanel">
+              <b><Icon name="filter" /> Bộ lọc việc làm</b>
+            </aside>
+          )}
 
           {/* Cột danh sách kết quả bên phải */}
-          <div className="results">
+          <div className="results" id="jobs-page-results">
             {jobsError && (
               <div className="adminNotice">
                 <b>Lỗi tải dữ liệu từ máy chủ</b>
@@ -126,35 +171,48 @@ export function JobsPage({
             )}
 
             <div className="resultTop">
-              <span>Hiển thị {filtered.length} kết quả</span>
+              <span>Hiển thị <b>{filtered.length}</b> kết quả (Trang {currentPage}/{totalPages})</span>
               <select
                 aria-label="Sắp xếp kết quả"
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value)}
               >
-                <option value="relevant">Ưu tiên việc cần gấp</option>
-                <option value="pay-desc">Mức lương: Cao đến thấp</option>
-                <option value="pay-asc">Mức lương: Thấp đến cao</option>
-                <option value="distance">Khoảng cách gần nhất</option>
+                <option value="nearest">Khoảng cách gần nhất</option>
+                <option value="pay_desc">Mức lương: Cao đến thấp</option>
+                <option value="urgent">Ưu tiên việc cần gấp</option>
+                <option value="newest">Mới nhất</option>
               </select>
             </div>
 
-            {filtered.map((j) => (
-              <JobRow
-                key={j.id}
-                job={j}
-                favorite={favorites.includes(j.id)}
-                toggleFav={toggleFav}
-                setSelected={setSelected}
-              />
-            ))}
-
-            {!jobsError && filtered.length === 0 && (
+            {filtered.length === 0 && !jobsError ? (
               <div className="empty">
                 <div className="emptyIcon"><Icon name="search" size={28} /></div>
                 <h3>Chưa tìm thấy công việc phù hợp</h3>
                 <p>Thử điều chỉnh lại bộ lọc hoặc thay đổi từ khóa tìm kiếm.</p>
               </div>
+            ) : (
+              <>
+                {/* Lưới 3 cột căn chỉnh đẹp mắt (1 dòng 3 việc, 4 dòng = 12 việc / trang) */}
+                <div className="grid-3-cols">
+                  {paginatedJobs.map((j) => (
+                    <JobCard
+                      key={j.id}
+                      job={j}
+                      favorite={favorites.includes(j.id)}
+                      toggleFav={toggleFav}
+                      setSelected={setSelected}
+                    />
+                  ))}
+                </div>
+
+                <Pagination
+                  currentPage={currentPage}
+                  totalPages={totalPages}
+                  totalItems={filtered.length}
+                  pageSize={PAGE_SIZE}
+                  onPageChange={handlePageChange}
+                />
+              </>
             )}
           </div>
         </div>

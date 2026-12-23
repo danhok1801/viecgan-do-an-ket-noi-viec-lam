@@ -1,8 +1,8 @@
 import React from 'react';
 import { Icon } from './Icon.jsx';
-import { formatMoney, formatDistance } from '../services/api.js';
+import { formatMoney, formatDistance, formatFullWorkDate } from '../services/api.js';
 import JobLocationMapPreview from './JobLocationMapPreview.jsx';
-import ReportModal from './ReportModal.jsx';
+import ReputationBadge from './ReputationBadge.jsx';
 
 export function JobModal({
   job,
@@ -17,8 +17,8 @@ export function JobModal({
   workerCoords = null
 }) {
   const [previewImage, setPreviewImage] = React.useState(null);
-  const [showReportModal, setShowReportModal] = React.useState(false);
-  const isFilled = job.status === 'filled' || (job.slots && (job.acceptedCount >= job.slots));
+  const isExpired = Boolean(job.shiftStartAt && new Date(job.shiftStartAt) <= new Date());
+  const isFilled = job.status === 'filled' || (job.slots && (job.acceptedCount >= job.slots)) || job.status === 'cancelled' || isExpired;
 
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}>
@@ -85,11 +85,21 @@ export function JobModal({
               <Icon name="shield" size={12} /> Đã xác thực
             </span>
           )}
+          {job.employerReputationScore !== null && job.employerReputationScore !== undefined && (
+            <ReputationBadge score={job.employerReputationScore} level={job.employerReputationLevel} size="sm" />
+          )}
         </div>
 
         <h2>{job.title}</h2>
-        <div className="companyReviewLine">
-          <p className="company">{job.company} · {job.rating} ★</p>
+        <div className="companyReviewLine" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+          <p className="company" style={{ margin: 0 }}>
+            <b>{job.company}</b> · {job.rating} ★
+            {job.employerOnTimePayRate !== null && job.employerOnTimePayRate !== undefined && (
+              <span style={{ marginLeft: 8, fontSize: 13, color: '#0f766e', background: '#f0fdfa', padding: '2px 8px', borderRadius: 6, fontWeight: 600 }}>
+                💰 {job.employerOnTimePayRate}% trả đúng hạn
+              </span>
+            )}
+          </p>
           <button
             type="button"
             className="textBtn seeReviewsBtn"
@@ -99,14 +109,56 @@ export function JobModal({
           </button>
         </div>
 
+        {/* Cảnh báo nếu NTD ở mức Yếu */}
+        {job.employerReputationLevel === 'yeu' && (
+          <div style={{ margin: '10px 0', padding: '10px 14px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8, color: '#92400e', fontSize: 13, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: 18 }}>⚠️</span>
+            <div>
+              <b>Cảnh báo uy tín:</b> Nhà tuyển dụng này đang ở mức uy tín Yếu ({job.employerReputationScore || 0} điểm). Hãy trao đổi rõ ràng về điều kiện thanh toán và công việc trước khi ứng tuyển.
+            </div>
+          </div>
+        )}
+
+        {/* BANNER LỊCH ĐI LÀM NỔI BẬT */}
+        <div style={{
+          margin: '14px 0',
+          padding: '12px 16px',
+          background: '#f0fdfa',
+          border: '1px solid #99f6e4',
+          borderRadius: 12,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 12,
+          color: '#0f766e'
+        }}>
+          <span style={{ fontSize: 24 }}>🗓️</span>
+          <div style={{ flex: 1, fontSize: 13.5, lineHeight: 1.5 }}>
+            <span style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#0d9488', fontWeight: 700, display: 'block' }}>
+              LỊCH ĐI LÀM CHÍNH THỨC
+            </span>
+            <b style={{ fontSize: 15, color: '#134e4a' }}>
+              {formatFullWorkDate(job.shiftStartAt, job.shift)}
+            </b>
+            <span style={{ display: 'block', color: '#0f766e', marginTop: 2, fontSize: 13 }}>
+              ⏰ Khung giờ ca làm: <b>{job.shift}</b>
+            </span>
+          </div>
+        </div>
+
         <div className="detailGrid">
           <div>
             <span>Thu nhập</span>
             <b>{formatMoney(job.pay)} / ca</b>
           </div>
           <div>
-            <span>Thời gian</span>
-            <b>{job.shift}</b>
+            <span>Ngày đi làm</span>
+            <b style={{ color: '#0f766e' }}>
+              📅 {formatFullWorkDate(job.shiftStartAt, job.shift)}
+            </b>
+          </div>
+          <div>
+            <span>Khung giờ ca</span>
+            <b>⏰ {job.shift}</b>
           </div>
           <div>
             <span>Địa điểm</span>
@@ -151,14 +203,6 @@ export function JobModal({
                 </span>
               )}
             </h3>
-            <a
-              href={job.mapUrl || buildGoogleMapsUrl(job.latitude, job.longitude, job.location)}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ fontSize: 11, color: 'var(--brand, #0f766e)', textDecoration: 'none', fontWeight: 600 }}
-            >
-              Mở trên Google Maps ↗
-            </a>
           </div>
           <JobLocationMapPreview job={job} workerCoords={workerCoords} />
         </div>
@@ -168,29 +212,45 @@ export function JobModal({
           <p>{job.desc}</p>
         </div>
 
-        {/* Cảnh báo nếu đang có ca làm dở dang */}
+        {/* Nhắc nhở nếu đang có ca làm khác */}
         {hasActiveJob && (
           <div
             style={{
-              background: '#fef3c7',
-              border: '1px solid #f59e0b',
+              background: '#eff6ff',
+              border: '1px solid #bfdbfe',
               borderRadius: 10,
               padding: '12px 14px',
               margin: '14px 0',
               fontSize: 13,
-              color: '#92400e',
+              color: '#1e40af',
               lineHeight: 1.5
             }}
           >
-            <b>⚠️ Lưu ý tránh nhận nhiều việc:</b>
+            <b>ℹ️ Lưu ý lịch làm việc:</b>
             <div>
-              Bạn đang có ca làm <b>"{activeJobTitle}"</b> chưa hoàn thành. Theo quy định, bạn cần hoàn thành ca làm hiện tại và được Nhà tuyển dụng bấm xác nhận hoàn thành trước khi ứng tuyển việc mới.
+              Bạn hiện đang nhận ca làm <b>"{activeJobTitle}"</b>. Bạn vẫn có thể ứng tuyển thêm công việc này nếu sắp xếp được thời gian ca làm hợp lý.
             </div>
           </div>
         )}
 
-        {/* Thông báo nếu việc đã đủ người */}
-        {isFilled && (
+        {/* Thông báo nếu việc đã khóa vì đến giờ bắt đầu hoặc đã đủ người */}
+        {isExpired ? (
+          <div
+            style={{
+              background: '#fee2e2',
+              border: '1.5px solid #f87171',
+              borderRadius: 10,
+              padding: '12px 14px',
+              margin: '14px 0',
+              fontSize: 13,
+              color: '#991b1b',
+              lineHeight: 1.5
+            }}
+          >
+            <b>🔒 Tin tuyển dụng đã tự động khóa:</b>
+            <div>Ca làm việc này đã đến hoặc quá thời gian bắt đầu. Hệ thống đã tự động khóa nhận thêm người theo thời gian thực!</div>
+          </div>
+        ) : isFilled ? (
           <div
             style={{
               background: '#fee2e2',
@@ -206,7 +266,7 @@ export function JobModal({
             <b>🔒 Tin tuyển dụng đã khóa:</b>
             <div>Ca làm này đã nhận đủ số lượng người đăng ký. Vui lòng tham khảo các việc làm khác xung quanh bạn!</div>
           </div>
-        )}
+        ) : null}
 
         <div className="detailSection">
           <h3>Trước khi nhận việc</h3>
@@ -219,37 +279,18 @@ export function JobModal({
             <span><Icon name="check" /> Không chuyển tiền đặt cọc dưới bất kỳ hình thức nào</span>
           </div>
 
-          <div style={{ marginTop: 10, textAlign: 'right' }}>
-            <button
-              type="button"
-              onClick={() => setShowReportModal(true)}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: '#dc2626',
-                fontSize: 12,
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-                padding: '4px 6px'
-              }}
-            >
-              🚩 Báo cáo tin vi phạm / Khiếu nại NTD
-            </button>
-          </div>
         </div>
 
         <div className="modalActions">
           <button className="outlineBtn" onClick={close}>Để sau</button>
 
-          {isFilled ? (
+          {isExpired ? (
+            <button className="outlineBtn" disabled style={{ opacity: 0.7, cursor: 'not-allowed', color: '#b91c1c', borderColor: '#fca5a5', background: '#fef2f2', fontWeight: 600 }}>
+              🔒 Ca đã bắt đầu (Tự động khóa)
+            </button>
+          ) : isFilled ? (
             <button className="outlineBtn" disabled style={{ opacity: 0.6, cursor: 'not-allowed' }}>
               🔒 Đã đủ người (Đã khóa tin)
-            </button>
-          ) : hasActiveJob ? (
-            <button className="outlineBtn" disabled style={{ opacity: 0.7, color: '#b45309', borderColor: '#f59e0b', cursor: 'not-allowed' }}>
-              Đang có ca làm dở dang
             </button>
           ) : (
             <button className="primaryBtn large" onClick={apply} disabled={applied}>
@@ -258,17 +299,6 @@ export function JobModal({
           )}
         </div>
       </div>
-
-      {showReportModal && (
-        <ReportModal
-          isOpen={showReportModal}
-          onClose={() => setShowReportModal(false)}
-          jobId={job.id}
-          jobTitle={job.title}
-          targetUserId={job.employer_id || null}
-          targetName={job.company || 'Nhà tuyển dụng'}
-        />
-      )}
 
       {previewImage && (
         <div

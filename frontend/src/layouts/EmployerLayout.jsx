@@ -4,10 +4,9 @@ import { useAuth } from '../context/AuthContext';
 import { Icon } from '../components/Icon';
 import { PostModal, NotificationsModal } from '../components/FormModals';
 import SupportChatWidget from '../components/SupportChatWidget';
-import Footer from '../components/Footer';
 
 export default function EmployerLayout({ children }) {
-  const { user, notify, handleLogout, toast, setToast, categories, locations, unreadCount, loadMe, switchRole } = useAuth();
+  const { user, notify, handleLogout, toast, setToast, categories, locations, unreadCount, loadMe } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [showPost, setShowPost] = useState(false);
@@ -15,19 +14,7 @@ export default function EmployerLayout({ children }) {
   const [refreshKey, setRefreshKey] = useState(0);
 
   const onLogout = () => {
-    handleLogout();
-    navigate('/');
-  };
-
-  const handleSwitchToWorker = async () => {
-    const res = await switchRole();
-    if (res.success) {
-      navigate('/worker');
-    } else if (res.canRegister) {
-      if (window.confirm('Bạn chưa có tài khoản Người lao động. Bạn có muốn đăng ký ngay với cùng Email và SĐT này không? (Thông tin và hồ sơ sẽ tách biệt hoàn toàn)')) {
-        navigate('/login?mode=register&role=worker');
-      }
-    }
+    handleLogout('/');
   };
 
   // Truyền hàm mở PostModal và refreshKey vào children
@@ -39,7 +26,7 @@ export default function EmployerLayout({ children }) {
     : children;
 
   return (
-    <div className="appLayout">
+    <div className="appLayout" style={{ height: '100vh', minHeight: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#f8fafc' }}>
       {toast && (
         <div className="toastBanner" onClick={() => setToast('')}>
           <span>{toast}</span>
@@ -47,8 +34,8 @@ export default function EmployerLayout({ children }) {
       )}
 
       {/* Topbar Nhà tuyển dụng */}
-      <header className="topbar">
-        <div className="container nav employerNavContainer">
+      <header className="topbar" style={{ height: 62, flexShrink: 0 }}>
+        <div className="container nav employerNavContainer" style={{ height: 62 }}>
           <Link to="/employer" className="brand" style={{ textDecoration: 'none', flexShrink: 0 }}>
             <span className="brandMark"><Icon name="brief" size={19} /></span>
             <span>Việc<span className="brandAccent">Gần</span></span>
@@ -197,12 +184,9 @@ export default function EmployerLayout({ children }) {
       </header>
 
       {/* Nội dung chính */}
-      <main style={{ flex: 1 }}>
+      <main style={{ flex: 1, minHeight: 0, overflowY: location.pathname === '/employer' ? 'hidden' : 'auto', display: 'flex', flexDirection: 'column' }}>
         {childrenWithProps}
       </main>
-
-      {/* Chỉ hiển thị Trung tâm hỗ trợ trực tiếp ở màn hình Khiếu nại */}
-      {location.pathname === '/employer/reports' && <Footer />}
 
       {/* Post Modal */}
       {showPost && (

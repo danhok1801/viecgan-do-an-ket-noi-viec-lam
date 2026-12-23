@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, formatMoney, toJob, buildGoogleMapsUrl, buildDirectionsUrl } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import Icon from '../../components/Icon';
+import MapView from '../../components/map/MapView';
 
 export default function EmployerJobs({ onOpenPost, refreshKey }) {
   const { user, notify } = useAuth();
@@ -43,9 +44,17 @@ export default function EmployerJobs({ onOpenPost, refreshKey }) {
     }
   }, [inspectingJob]);
 
+  const isYeu = user?.reputation_level === 'yeu' || (user?.reputation_score !== undefined && user?.reputation_score < 30);
+  const openJobsCount = jobs.filter((j) => j.status === 'open').length;
+  const isYeuLimitReached = isYeu && openJobsCount >= 1;
+
   const handleOpenPost = () => {
     if (user?.role === 'employer' && (!user?.is_verified || user?.verification_status !== 'approved')) {
       notify('Tài khoản của bạn đang chờ Admin duyệt hồ sơ (ảnh chân dung áo có cổ & CCCD). Vui lòng đợi xét duyệt trước khi đăng tin!');
+      return;
+    }
+    if (isYeuLimitReached) {
+      notify('Theo quy chế uy tín ViệcGần, tài khoản ở mức Yếu (<30 điểm) chỉ được mở tối đa 1 tin tuyển dụng cùng lúc. Vui lòng hoàn thành hoặc đóng tin hiện tại.');
       return;
     }
     onOpenPost?.();
@@ -123,6 +132,27 @@ export default function EmployerJobs({ onOpenPost, refreshKey }) {
                 ? 'Ảnh chân dung áo có cổ hoặc giấy tờ CCCD của bạn chưa hợp lệ. Vui lòng bấm vào biểu tượng Hỗ trợ ở góc phải để liên hệ Admin giải quyết.'
                 : 'Hệ thống đang đối chiếu ảnh chân dung áo có cổ của bạn với thông tin Căn cước công dân (CCCD). Sau khi Admin phê duyệt, tính năng đăng tin tuyển dụng sẽ tự động được mở.'}
             </div>
+          </div>
+        </div>
+      )}
+
+      {isYeuLimitReached && (
+        <div
+          style={{
+            background: '#fff1f2',
+            border: '1px solid #fecdd3',
+            borderRadius: 12,
+            padding: '14px 18px',
+            marginBottom: 20,
+            display: 'flex',
+            gap: 12,
+            alignItems: 'center'
+          }}
+        >
+          <span style={{ fontSize: 24 }}>⚠️</span>
+          <div style={{ flex: 1, fontSize: 13, color: '#9f1239' }}>
+            <div style={{ fontWeight: 700, marginBottom: 2 }}>Giới hạn mở tin tuyển dụng (Mức uy tín Yếu)</div>
+            Tài khoản của bạn hiện có điểm uy tín &lt; 30. Theo Quy chế uy tín ViệcGần, bạn chỉ được phép mở tối đa 1 tin tuyển dụng cùng lúc (hiện đang có {openJobsCount} tin đang mở). Vui lòng hoàn thành ca hoặc đóng tin hiện tại trước khi đăng tin mới.
           </div>
         </div>
       )}
@@ -261,10 +291,10 @@ export default function EmployerJobs({ onOpenPost, refreshKey }) {
                       {j.status === 'open'
                         ? '🟢 Đang tuyển'
                         : j.status === 'filled'
-                        ? '🟠 Đã đủ người'
+                        ? (j.hidden_reason && j.hidden_reason.includes('bắt đầu') ? '🔒 Đã khóa (Bắt đầu ca)' : '🟠 Đã đủ người')
                         : j.status === 'completed'
                         ? '🔵 Hoàn thành'
-                        : '⚪ Đã đóng'}
+                        : (j.hidden_reason && (j.hidden_reason.includes('kết thúc') || j.hidden_reason.includes('bắt đầu')) ? '⛔ Đã hủy (Quá giờ làm)' : '⚪ Đã đóng')}
                     </span>
                   </div>
 
@@ -318,24 +348,24 @@ export default function EmployerJobs({ onOpenPost, refreshKey }) {
                     </div>
                   </div>
 
-                  {/* Nếu tin bị Admin ẩn */}
-                  {j.status === 'cancelled' && j.hidden_reason && (
+                  {/* Nếu tin bị Admin ẩn hoặc Tự động khóa */}
+                  {(j.status === 'cancelled' || j.status === 'filled') && j.hidden_reason && (
                     <div
                       style={{
                         padding: '8px 10px',
-                        background: '#fef2f2',
-                        border: '1px solid #fecaca',
+                        background: j.status === 'filled' ? '#fff7ed' : '#fef2f2',
+                        border: `1px solid ${j.status === 'filled' ? '#fed7aa' : '#fecaca'}`,
                         borderRadius: 6,
                         fontSize: 12,
-                        color: '#991b1b',
+                        color: j.status === 'filled' ? '#c2410c' : '#991b1b',
                         marginBottom: 12,
                         display: 'flex',
                         alignItems: 'center',
                         gap: 6
                       }}
                     >
-                      <span>⚠️</span>
-                      <span><b>Bị ẩn:</b> {j.hidden_reason}</span>
+                      <span>{j.status === 'filled' ? '🔒' : '⚠️'}</span>
+                      <span><b>{j.hidden_reason.includes('kết thúc') || j.hidden_reason.includes('bắt đầu') ? 'Lý do tự động hủy:' : 'Lý do:'}</b> {j.hidden_reason}</span>
                     </div>
                   )}
                 </div>
@@ -537,9 +567,16 @@ export default function EmployerJobs({ onOpenPost, refreshKey }) {
                 <span style={{ width: 180, color: '#64748b', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span>⏰</span> Khung giờ làm việc:
                 </span>
-                <span style={{ flex: 1, fontWeight: 700, color: '#0f172a' }}>
-                  {inspectingJob.shift}
-                </span>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: 700, color: '#0f172a' }}>
+                    {inspectingJob.shift}
+                  </div>
+                  {inspectingJob.shift_start_at && inspectingJob.shift_end_at && (
+                    <div style={{ fontSize: 12, color: '#0f766e', marginTop: 4, fontWeight: 500 }}>
+                      📅 Bắt đầu: {new Date(inspectingJob.shift_start_at).toLocaleString('vi-VN')} ➔ Kết thúc: {new Date(inspectingJob.shift_end_at).toLocaleString('vi-VN')}
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* Dòng 7: Số lượng cần tuyển */}
@@ -549,9 +586,15 @@ export default function EmployerJobs({ onOpenPost, refreshKey }) {
                 </span>
                 <span style={{ flex: 1, color: '#0f172a' }}>
                   <b>{applications.filter((a) => a.job_id === inspectingJob.id && a.status === 'accepted').length}</b> / <b>{inspectingJob.slots} người</b>
-                  <span style={{ color: '#64748b', marginLeft: 8 }}>
-                    (Tổng cộng {applications.filter((a) => a.job_id === inspectingJob.id).length} ứng viên đã nộp đơn)
-                  </span>
+                  {applications.filter((a) => a.job_id === inspectingJob.id && a.status === 'accepted').length >= inspectingJob.slots ? (
+                    <span style={{ color: '#b91c1c', fontWeight: 700, marginLeft: 8 }}>
+                      (🔒 Đã tuyển đủ người — tự động khóa nhận)
+                    </span>
+                  ) : (
+                    <span style={{ color: '#64748b', marginLeft: 8 }}>
+                      (Tổng cộng {applications.filter((a) => a.job_id === inspectingJob.id).length} ứng viên đã nộp đơn)
+                    </span>
+                  )}
                 </span>
               </div>
 
@@ -575,56 +618,16 @@ export default function EmployerJobs({ onOpenPost, refreshKey }) {
                 </span>
               </div>
 
-              {/* Dòng 9: Tọa độ & Bản đồ Google Maps */}
-              <div style={{ display: 'flex', borderBottom: '1px dashed #cbd5e1', paddingBottom: 8 }}>
-                <span style={{ width: 180, color: '#64748b', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span>🗺️</span> Bản đồ & Chỉ đường:
+              {/* Dòng 9: Tọa độ & Bản đồ OpenStreetMap */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderBottom: '1px dashed #cbd5e1', paddingBottom: 12 }}>
+                <span style={{ color: '#64748b', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span>🗺️</span> Vị trí địa lý nơi làm việc:
                 </span>
-                <div style={{ flex: 1 }}>
+                <div style={{ width: '100%', marginTop: 4 }}>
                   {inspectingJob.latitude && inspectingJob.longitude ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <span style={{ fontSize: 13, color: '#475569' }}>
-                        Tọa độ GPS: <b>{Number(inspectingJob.latitude).toFixed(6)}, {Number(inspectingJob.longitude).toFixed(6)}</b>
-                      </span>
-                      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                        <a
-                          href={inspectingJob.mapUrl || buildGoogleMapsUrl(inspectingJob.latitude, inspectingJob.longitude)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="miniBtn"
-                          style={{
-                            background: '#eff6ff',
-                            color: '#1d4ed8',
-                            border: '1px solid #bfdbfe',
-                            textDecoration: 'none',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4
-                          }}
-                        >
-                          🗺️ Mở vị trí trên Google Maps ↗
-                        </a>
-                        <a
-                          href={buildDirectionsUrl(inspectingJob.latitude, inspectingJob.longitude)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="miniBtn"
-                          style={{
-                            background: '#f0fdf4',
-                            color: '#15803d',
-                            border: '1px solid #bbf7d0',
-                            textDecoration: 'none',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4
-                          }}
-                        >
-                          🧭 Chỉ đường tới nơi làm việc ↗
-                        </a>
-                      </div>
-                    </div>
+                    <MapView job={inspectingJob} height={200} showDirections={true} />
                   ) : (
-                    <span style={{ color: '#94a3b8', fontStyle: 'italic' }}>Chưa có dữ liệu tọa độ bản đồ</span>
+                    <span style={{ color: '#94a3b8', fontStyle: 'italic', fontSize: 13 }}>Chưa có dữ liệu tọa độ bản đồ</span>
                   )}
                 </div>
               </div>

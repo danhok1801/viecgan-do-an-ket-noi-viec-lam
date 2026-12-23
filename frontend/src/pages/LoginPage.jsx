@@ -29,11 +29,24 @@ export default function LoginPage() {
   const [businessPhoto, setBusinessPhoto] = useState('');
   const [idCardFront, setIdCardFront] = useState('');
   const [idCardBack, setIdCardBack] = useState('');
+  const [address, setAddress] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [forgotSent, setForgotSent] = useState(false);
   const [loginRole, setLoginRole] = useState('worker'); // 'worker' | 'employer'
   const [roleSelectionAccounts, setRoleSelectionAccounts] = useState([]);
+
+  // State chuyên dụng cho quy trình Quên mật khẩu OTP qua Gmail
+  const [forgotStep, setForgotStep] = useState(1); // 1: Nhập email | 2: Nhập OTP | 3: Đặt lại MK | 4: Thành công
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
+  const [resetToken, setResetToken] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [countdown, setCountdown] = useState(0);
+  const [recoveredRole, setRecoveredRole] = useState('');
+  const otpInputRefs = useRef([]);
 
   const avatarInputRef = useRef(null);
   const businessPhotoInputRef = useRef(null);
@@ -45,10 +58,15 @@ export default function LoginPage() {
     const params = new URLSearchParams(location.search);
     const qMode = params.get('mode');
     const qRole = params.get('role');
+    const qEmail = params.get('email');
+    const qPhone = params.get('phone');
+
+    if (qEmail) setEmail(qEmail);
+    if (qPhone) setPhone(qPhone);
 
     if (qMode === 'register') {
       setMode('register');
-      setRegisterStep(1);
+      setRegisterStep(qRole ? 2 : 1);
     }
     if (qRole === 'employer' || qRole === 'worker' || qRole === 'admin') {
       setLoginRole(qRole);
@@ -66,6 +84,24 @@ export default function LoginPage() {
       // Bỏ qua
     }
   }, []);
+
+  // Đếm ngược 60s cho việc gửi lại mã OTP
+  useEffect(() => {
+    let timer;
+    if (countdown > 0) {
+      timer = setInterval(() => {
+        setCountdown((prev) => prev - 1);
+      }, 1000);
+    }
+    return () => clearInterval(timer);
+  }, [countdown]);
+
+  const maskEmail = (str) => {
+    if (!str || !str.includes('@')) return str;
+    const [name, domain] = str.split('@');
+    if (name.length <= 2) return name[0] + '***@' + domain;
+    return name.slice(0, 2) + '***' + name.slice(-1) + '@' + domain;
+  };
 
   const handlePhoneChange = (e) => {
     const cleaned = e.target.value.replace(/\D/g, '').slice(0, 10);
@@ -98,12 +134,179 @@ export default function LoginPage() {
     setRoleSelectionAccounts([]);
   };
 
-  const switchToLogin = () => {
+  const switchToLogin = (targetRole) => {
     setMode('login');
     setRegisterStep(1);
+    setForgotStep(1);
+    const chosenRole = targetRole || recoveredRole || loginRole;
+    if (chosenRole) {
+      setLoginRole(chosenRole);
+    }
+    if (forgotEmail) {
+      setEmail(forgotEmail);
+    }
+    setOtpDigits(['', '', '', '', '', '']);
+    setResetToken('');
+    setNewPassword('');
+    setConfirmNewPassword('');
+    setShowNewPassword(false);
+    setShowConfirmPassword(false);
+    setCountdown(0);
     setError('');
-    setForgotSent(false);
     setRoleSelectionAccounts([]);
+  };
+
+  // --- CÁC HÀM XỬ LÝ QUÊN MẬT KHẨU OTP QUA GMAIL ---
+  const handleRequestOtp = async (isResend = false) => {
+    const targetEmail = (forgotEmail || email).trim().toLowerCase();
+    if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+      setError('Vui lòng nhập địa chỉ email hợp lệ.');
+      return;
+    }
+    setError('');
+    setBusy(true);
+    try {
+      await api('/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({ email: targetEmail })
+      });
+      setForgotEmail(targetEmail);
+      setForgotStep(2);
+      setCountdown(30);
+      setOtpDigits(['', '', '', '', '', '']);
+      notify(isResend ? 'Đã gửi lại mã OTP mới qua Gmail!' : 'Mã xác thực OTP đã được gửi về hộp thư Gmail của bạn!');
+      setTimeout(() => {
+        otpInputRefs.current[0]?.focus();
+      }, 100);
+    } catch (err) {
+      setError(err.message || 'Không thể gửi mã xác thực. Vui lòng thử lại.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleOtpChange = (index, value) => {
+    const cleanVal = value.replace(/\D/g, '');
+    if (!cleanVal) {
+      const newDigits = [...otpDigits];
+      newDigits[index] = '';
+      setOtpDigits(newDigits);
+      return;
+    }
+
+    // Nếu người dùng dán (paste) nhiều số
+    if (cleanVal.length > 1) {
+      const pasteNums = cleanVal.slice(0, 6).split('');
+      const newDigits = [...otpDigits];
+      pasteNums.forEach((char, i) => {
+        if (i < 6) newDigits[i] = char;
+      });
+      setOtpDigits(newDigits);
+      const nextFocus = Math.min(pasteNums.length, 5);
+      otpInputRefs.current[nextFocus]?.focus();
+      if (pasteNums.length === 6) {
+        triggerVerifyOtp(newDigits.join(''));
+      }
+      return;
+    }
+
+    const newDigits = [...otpDigits];
+    newDigits[index] = cleanVal[cleanVal.length - 1];
+    setOtpDigits(newDigits);
+
+    // Tự động nhảy ô tiếp theo
+    if (index < 5 && cleanVal) {
+      otpInputRefs.current[index + 1]?.focus();
+    }
+
+    // Kiểm tra nếu đủ 6 chữ số thì tự động kích hoạt xác thực
+    const fullCode = newDigits.join('');
+    if (fullCode.length === 6 && !newDigits.includes('')) {
+      triggerVerifyOtp(fullCode);
+    }
+  };
+
+  const handleOtpKeyDown = (index, e) => {
+    if (e.key === 'Backspace' && !otpDigits[index] && index > 0) {
+      otpInputRefs.current[index - 1]?.focus();
+    }
+  };
+
+  const handleOtpPaste = (e) => {
+    e.preventDefault();
+    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+    if (pasted.length > 0) {
+      const newDigits = [...otpDigits];
+      pasted.split('').forEach((char, i) => {
+        if (i < 6) newDigits[i] = char;
+      });
+      setOtpDigits(newDigits);
+      const nextFocus = Math.min(pasted.length, 5);
+      otpInputRefs.current[nextFocus]?.focus();
+      if (pasted.length === 6) {
+        triggerVerifyOtp(newDigits.join(''));
+      }
+    }
+  };
+
+  const triggerVerifyOtp = async (codeToVerify) => {
+    const finalOtp = codeToVerify || otpDigits.join('');
+    if (finalOtp.length !== 6) {
+      setError('Vui lòng nhập đầy đủ mã OTP 6 chữ số.');
+      return;
+    }
+    setError('');
+    setBusy(true);
+    try {
+      const res = await api('/auth/verify-otp', {
+        method: 'POST',
+        body: JSON.stringify({ email: forgotEmail, otp: finalOtp })
+      });
+      setResetToken(res.resetToken);
+      setForgotStep(3);
+      notify('Xác thực mã OTP thành công! Vui lòng thiết lập mật khẩu mới.');
+    } catch (err) {
+      setError(err.message || 'Mã OTP không hợp lệ hoặc đã hết hạn.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResetPassword = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    const hasLetter = /[A-Za-z]/.test(newPassword);
+    const hasDigit = /\d/.test(newPassword);
+
+    if (!newPassword || newPassword.length < 8 || !hasLetter || !hasDigit) {
+      setError('Mật khẩu mới phải có tối thiểu 8 ký tự, bao gồm cả chữ cái và chữ số.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setError('Mật khẩu xác nhận không trùng khớp.');
+      return;
+    }
+    setError('');
+    setBusy(true);
+    try {
+      const res = await api('/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: forgotEmail,
+          resetToken,
+          newPassword,
+          confirmPassword: confirmNewPassword
+        })
+      });
+      if (res.role) {
+        setRecoveredRole(res.role);
+      }
+      setForgotStep(4);
+      notify('Đặt lại mật khẩu thành công! Bạn có thể đăng nhập ngay.');
+    } catch (err) {
+      setError(err.message || 'Không thể đặt lại mật khẩu. Vui lòng thử lại.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleSelectRoleLogin = async (chosenRole) => {
@@ -132,16 +335,13 @@ export default function LoginPage() {
     if (e && e.preventDefault) e.preventDefault();
 
     if (mode === 'forgot') {
-      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        setError('Vui lòng nhập địa chỉ email hợp lệ.');
-        return;
+      if (forgotStep === 1) {
+        handleRequestOtp();
+      } else if (forgotStep === 2) {
+        triggerVerifyOtp();
+      } else if (forgotStep === 3) {
+        handleResetPassword(e);
       }
-      setBusy(true);
-      setTimeout(() => {
-        setBusy(false);
-        setForgotSent(true);
-        notify('Đã gửi liên kết khôi phục mật khẩu (demo).');
-      }, 500);
       return;
     }
 
@@ -161,6 +361,10 @@ export default function LoginPage() {
       const numAge = Number(age);
       if (!numAge || numAge < (registerRole === 'employer' ? 18 : 16) || numAge > 80) {
         setError(`Độ tuổi không hợp lệ (từ ${registerRole === 'employer' ? 18 : 16} đến 80 tuổi).`);
+        return;
+      }
+      if (!address.trim()) {
+        setError(registerRole === 'worker' ? 'Vui lòng nhập địa chỉ thường trú / nơi ở của bạn.' : 'Vui lòng nhập địa chỉ trụ sở / địa chỉ cơ sở kinh doanh của bạn.');
         return;
       }
       if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -236,6 +440,7 @@ export default function LoginPage() {
           password,
           phone,
           age: Number(age),
+          address: address.trim(),
           role: registerRole,
           avatarUrl,
           businessPhoto: registerRole === 'employer' ? businessPhoto : '',
@@ -287,42 +492,289 @@ export default function LoginPage() {
           <b>Việc<span className="brandAccent">Gần</span></b>
         </div>
 
-        {/* ===================== CHẾ ĐỘ QUÊN MẬT KHẨU ===================== */}
+        {/* ===================== CHẾ ĐỘ QUÊN MẬT KHẨU (OTP GMAIL 3 BƯỚC) ===================== */}
         {mode === 'forgot' ? (
           <div>
-            <h2>Khôi phục mật khẩu</h2>
-            <p className="authDesc">Nhập email đã đăng ký để nhận liên kết đặt lại mật khẩu.</p>
-
-            {forgotSent ? (
-              <div className="emptyState" style={{ padding: '24px 0' }}>
-                <Icon name="check" size={32} />
-                <b style={{ marginTop: 12 }}>Đã gửi hướng dẫn khôi phục!</b>
-                <p>Kiểm tra hòm thư <b>{email}</b> để tiếp tục.</p>
-                <button className="primaryBtn full" style={{ marginTop: 16 }} onClick={switchToLogin}>
-                  Quay lại đăng nhập
-                </button>
+            {/* Thanh tiến trình 3 bước trực quan */}
+            <div className="forgotStepsBar">
+              <div className={`forgotStepItem ${forgotStep === 1 ? 'active' : forgotStep > 1 ? 'done' : ''}`}>
+                <div className="forgotStepCircle">
+                  {forgotStep > 1 ? '✓' : '1'}
+                </div>
+                <span className="forgotStepLabel">Nhập Email</span>
               </div>
-            ) : (
-              <form onSubmit={submit}>
-                <label style={{ marginTop: 14, display: 'block' }}>Địa chỉ Email</label>
-                <input
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  type="email"
-                  placeholder="tenban@email.com"
-                  required
-                />
+              <div className={`forgotStepItem ${forgotStep === 2 ? 'active' : forgotStep > 2 ? 'done' : ''}`}>
+                <div className="forgotStepCircle">
+                  {forgotStep > 2 ? '✓' : '2'}
+                </div>
+                <span className="forgotStepLabel">Nhập OTP</span>
+              </div>
+              <div className={`forgotStepItem ${forgotStep === 3 ? 'active' : forgotStep > 3 ? 'done' : ''}`}>
+                <div className="forgotStepCircle">
+                  {forgotStep > 3 ? '✓' : '3'}
+                </div>
+                <span className="forgotStepLabel">Mật khẩu mới</span>
+              </div>
+            </div>
+
+            {/* BƯỚC 1: NHẬP EMAIL */}
+            {forgotStep === 1 && (
+              <div>
+                <h2 style={{ fontSize: 22, marginBottom: 6 }}>Quên mật khẩu?</h2>
+                <p className="authDesc" style={{ marginBottom: 16 }}>
+                  Nhập email đăng ký tài khoản của bạn. ViệcGần sẽ gửi mã OTP 6 số để xác thực danh tính.
+                </p>
+
+                <form onSubmit={submit}>
+                  <label style={{ display: 'block', marginBottom: 6, fontWeight: 600 }}>Địa chỉ Email Gmail / Tài khoản</label>
+                  <input
+                    value={forgotEmail || email}
+                    onChange={(e) => {
+                      setForgotEmail(e.target.value);
+                      setEmail(e.target.value);
+                      setError('');
+                    }}
+                    type="email"
+                    placeholder="tenban@gmail.com"
+                    autoFocus
+                    required
+                  />
+
+                  {error && <div className="formError" style={{ margin: '12px 0 6px' }}>{error}</div>}
+
+                  <button className="primaryBtn large full" disabled={busy} type="submit" style={{ marginTop: 14 }}>
+                    {busy ? 'Đang gửi mã OTP...' : 'Gửi mã xác thực OTP qua Gmail'}
+                  </button>
+
+                  <button type="button" className="textBtn authSwitch" onClick={switchToLogin}>
+                    ← Quay lại đăng nhập
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {/* BƯỚC 2: NHẬP MÃ OTP 6 CHỮ SỐ */}
+            {forgotStep === 2 && (
+              <div>
+                <h2 style={{ fontSize: 22, marginBottom: 6 }}>Xác thực mã OTP</h2>
+                <p className="authDesc" style={{ marginBottom: 10 }}>
+                  Mã xác thực 6 số đã được gửi tới: <b>{maskEmail(forgotEmail)}</b>
+                </p>
+
+                <div style={{ marginBottom: 16, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <button
+                    type="button"
+                    onClick={() => { setForgotStep(1); setError(''); }}
+                    style={{ background: 'none', border: 'none', color: '#0f766e', fontSize: 12, fontWeight: 600, cursor: 'pointer', padding: 0, textDecoration: 'underline' }}
+                  >
+                    ✏️ Thay đổi email khác
+                  </button>
+                  <span style={{ fontSize: 12, color: '#64748b' }}>Hạn dùng: 5 phút</span>
+                </div>
+
+                {/* 6 ô nhập số OTP */}
+                <div className="otpGrid">
+                  {otpDigits.map((digit, idx) => (
+                    <input
+                      key={idx}
+                      ref={(el) => (otpInputRefs.current[idx] = el)}
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={1}
+                      value={digit}
+                      onChange={(e) => handleOtpChange(idx, e.target.value)}
+                      onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+                      onPaste={handleOtpPaste}
+                      className="otpInput"
+                      autoFocus={idx === 0}
+                    />
+                  ))}
+                </div>
+
+                {/* Đếm ngược gửi lại mã */}
+                <div style={{ margin: '14px 0 10px', textAlign: 'center', fontSize: 13, color: '#475569' }}>
+                  {countdown > 0 ? (
+                    <span>Bạn có thể yêu cầu gửi lại mã sau: <b style={{ color: '#0f766e' }}>{countdown}s</b></span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleRequestOtp(true)}
+                      disabled={busy}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: '#0f766e',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        fontSize: 13,
+                        textDecoration: 'underline'
+                      }}
+                    >
+                      🔄 Chưa nhận được mã? Gửi lại mã OTP
+                    </button>
+                  )}
+                </div>
 
                 {error && <div className="formError" style={{ margin: '10px 0' }}>{error}</div>}
 
-                <button className="primaryBtn large full" disabled={busy} type="submit" style={{ marginTop: 14 }}>
-                  {busy ? 'Đang xử lý...' : 'Gửi liên kết khôi phục'}
+                <button
+                  className="primaryBtn large full"
+                  disabled={busy || otpDigits.join('').length !== 6}
+                  type="button"
+                  onClick={() => triggerVerifyOtp()}
+                  style={{ marginTop: 12 }}
+                >
+                  {busy ? 'Đang xác thực...' : 'Xác nhận mã OTP'}
                 </button>
 
                 <button type="button" className="textBtn authSwitch" onClick={switchToLogin}>
                   ← Quay lại đăng nhập
                 </button>
-              </form>
+              </div>
+            )}
+
+            {/* BƯỚC 3: THIẾT LẬP MẬT KHẨU MỚI */}
+            {forgotStep === 3 && (
+              <div>
+                <h2 style={{ fontSize: 22, marginBottom: 6 }}>Thiết lập mật khẩu mới</h2>
+                <p className="authDesc" style={{ marginBottom: 16 }}>
+                  Vui lòng đặt mật khẩu mới tối thiểu 8 ký tự, bao gồm cả chữ cái và chữ số để bảo vệ tài khoản ViệcGần.
+                </p>
+
+                <form onSubmit={handleResetPassword}>
+                  <label style={{ display: 'block', marginBottom: 6, fontWeight: 600 }}>Mật khẩu mới</label>
+                  <div className="passwordInputWrapper">
+                    <input
+                      type={showNewPassword ? 'text' : 'password'}
+                      value={newPassword}
+                      onChange={(e) => { setNewPassword(e.target.value); setError(''); }}
+                      placeholder="Tối thiểu 8 ký tự, có chữ và số..."
+                      required
+                      autoFocus
+                    />
+                    <button
+                      type="button"
+                      className="passwordToggleBtn"
+                      onClick={() => setShowNewPassword(!showNewPassword)}
+                      title={showNewPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    >
+                      {showNewPassword ? '👁️' : '🙈'}
+                    </button>
+                  </div>
+
+                  {/* Thanh đo độ an toàn mật khẩu */}
+                  {newPassword.length > 0 && (() => {
+                    const hasLetter = /[A-Za-z]/.test(newPassword);
+                    const hasDigit = /\d/.test(newPassword);
+                    const hasSpecial = /[^A-Za-z0-9]/.test(newPassword);
+                    const isMinLength = newPassword.length >= 8;
+                    const isValid = isMinLength && hasLetter && hasDigit;
+
+                    let strengthLevel = 'weak';
+                    let strengthText = 'Yếu (Cần ≥ 8 ký tự, có cả chữ và số)';
+                    let strengthColor = '#ef4444';
+                    let progressWidth = '33%';
+
+                    if (isValid) {
+                      if (newPassword.length >= 10 && hasSpecial) {
+                        strengthLevel = 'strong';
+                        strengthText = 'Rất mạnh (Tối ưu an toàn)';
+                        strengthColor = '#10b981';
+                        progressWidth = '100%';
+                      } else {
+                        strengthLevel = 'medium';
+                        strengthText = 'Đạt chuẩn (An toàn)';
+                        strengthColor = '#0f766e';
+                        progressWidth = '75%';
+                      }
+                    }
+
+                    return (
+                      <div style={{ margin: '8px 0 12px' }}>
+                        <div style={{ height: 4, width: '100%', background: '#e2e8f0', borderRadius: 2, overflow: 'hidden' }}>
+                          <div style={{
+                            height: '100%',
+                            width: progressWidth,
+                            background: strengthColor,
+                            transition: 'all 0.3s'
+                          }} />
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginTop: 4, color: '#64748b' }}>
+                          <span>Độ mạnh: <b style={{ color: strengthColor }}>{strengthText}</b></span>
+                          <span>{newPassword.length}/8 ký tự</span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  <label style={{ display: 'block', marginTop: 14, marginBottom: 6, fontWeight: 600 }}>Xác nhận mật khẩu mới</label>
+                  <div className="passwordInputWrapper">
+                    <input
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      value={confirmNewPassword}
+                      onChange={(e) => { setConfirmNewPassword(e.target.value); setError(''); }}
+                      placeholder="Nhập lại mật khẩu mới..."
+                      required
+                    />
+                    <button
+                      type="button"
+                      className="passwordToggleBtn"
+                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                      title={showConfirmPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    >
+                      {showConfirmPassword ? '👁️' : '🙈'}
+                    </button>
+                  </div>
+
+                  {error && <div className="formError" style={{ margin: '12px 0 6px' }}>{error}</div>}
+
+                  <button className="primaryBtn large full" disabled={busy} type="submit" style={{ marginTop: 18 }}>
+                    {busy ? 'Đang cập nhật...' : 'Xác nhận & Cập nhật mật khẩu'}
+                  </button>
+
+                  <button type="button" className="textBtn authSwitch" onClick={switchToLogin}>
+                    ← Hủy & Quay lại đăng nhập
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {/* BƯỚC 4: THÀNH CÔNG */}
+            {forgotStep === 4 && (
+              <div className="emptyState" style={{ padding: '24px 0', textAlign: 'center' }}>
+                <div style={{
+                  width: 64,
+                  height: 64,
+                  borderRadius: '50%',
+                  background: '#dcfce7',
+                  color: '#16a34a',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  margin: '0 auto 16px',
+                  fontSize: 32,
+                  fontWeight: 'bold',
+                  boxShadow: '0 4px 12px rgba(22, 163, 74, 0.2)'
+                }}>
+                  ✓
+                </div>
+                <h2 style={{ fontSize: 22, color: '#0f172a', marginBottom: 8 }}>Đổi mật khẩu thành công!</h2>
+                <p style={{ color: '#475569', fontSize: 14, lineHeight: 1.5, maxWidth: 360, margin: '0 auto 12px' }}>
+                  Mật khẩu tài khoản <b>{forgotEmail}</b> đã được cập nhật an toàn. Mọi phiên đăng nhập cũ trên thiết bị khác đã được hủy bỏ.
+                </p>
+                {recoveredRole && (
+                  <p style={{ fontSize: 12, color: '#0f766e', background: '#f0fdfa', padding: '6px 12px', borderRadius: 6, display: 'inline-block', marginBottom: 16 }}>
+                    Đã chuẩn bị sẵn màn hình đăng nhập cho: <b>{recoveredRole === 'employer' ? 'Nhà tuyển dụng' : recoveredRole === 'admin' ? 'Quản trị viên' : 'Người tìm việc'}</b>
+                  </p>
+                )}
+                <button
+                  className="primaryBtn large full"
+                  onClick={() => switchToLogin(recoveredRole)}
+                  style={{ marginTop: 8 }}
+                >
+                  Đăng nhập ngay
+                </button>
+              </div>
             )}
           </div>
         ) : mode === 'register' && registerStep === 1 ? (
@@ -634,6 +1086,18 @@ export default function LoginPage() {
                 </div>
               </div>
 
+              {/* Địa chỉ */}
+              <label style={{ marginTop: 12, display: 'block' }}>
+                {registerRole === 'worker' ? 'Địa chỉ thường trú / Nơi ở hiện tại' : 'Địa chỉ trụ sở / Địa chỉ cơ sở kinh doanh'} <span style={{ color: '#ef4444' }}>*</span>
+              </label>
+              <input
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder={registerRole === 'worker' ? 'Ví dụ: 54 Triều Khúc, Thanh Xuân, Hà Nội' : 'Ví dụ: Số 12 Chùa Bộc, Đống Đa, Hà Nội'}
+                maxLength={300}
+                required
+              />
+
               {/* Xác minh Căn cước công dân (CCCD 2 mặt) */}
               <label style={{ marginTop: 14, display: 'block' }}>
                 {registerRole === 'worker'
@@ -679,9 +1143,18 @@ export default function LoginPage() {
                   />
                 </div>
               </div>
-              <small style={{ color: '#64748b', fontSize: 12, display: 'block', marginTop: 4 }}>
-                * Ảnh chụp rõ góc cạnh, không lóa sáng để Admin phê duyệt cấp tích xanh xác thực nhanh nhất.
-              </small>
+              <div style={{
+                background: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                borderRadius: 8,
+                padding: '8px 12px',
+                marginTop: 8,
+                fontSize: 12,
+                color: '#475569',
+                lineHeight: 1.5
+              }}>
+                🔒 <b>Quy định bảo mật hồ sơ:</b> Sau khi đăng ký thành công, thông tin định danh (ảnh đại diện áo có cổ, ảnh CCCD 2 mặt, số điện thoại, độ tuổi, họ tên và địa chỉ) sẽ được cố định để Ban quản trị đối soát, phê duyệt và đảm bảo uy tín trên sàn.
+              </div>
 
               {/* Email */}
               <label style={{ marginTop: 14, display: 'block' }}>
@@ -952,7 +1425,12 @@ export default function LoginPage() {
               <button
                 type="button"
                 className="textBtn miniForgotBtn"
-                onClick={() => { setMode('forgot'); setError(''); }}
+                onClick={() => {
+                  setMode('forgot');
+                  setForgotStep(1);
+                  setForgotEmail(email);
+                  setError('');
+                }}
               >
                 Quên mật khẩu?
               </button>

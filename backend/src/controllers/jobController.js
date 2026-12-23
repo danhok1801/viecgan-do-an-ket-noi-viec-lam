@@ -1,8 +1,12 @@
 import { pool } from '../config/db.js';
 import * as geoService from '../services/geoService.js';
+import { processAutoLockExpiredJobs, parseShiftTimes } from '../services/cronService.js';
 
 export async function getJobs(req, res, next) {
   try {
+    // Tự động kiểm tra và hủy các việc làm quá giờ kết thúc không có người nhận
+    await processAutoLockExpiredJobs().catch(() => {});
+
     const {
       q = '',
       location = '',
@@ -15,7 +19,11 @@ export async function getJobs(req, res, next) {
     } = req.query;
 
     const values = [];
-    const where = ["j.status = 'open'"];
+    const where = [
+      "j.status = 'open'",
+      "(j.shift_end_at IS NULL OR j.shift_end_at > NOW())",
+      "(j.shift_start_at IS NULL OR j.shift_start_at > NOW())"
+    ];
 
     if (q) {
       values.push(`%${q}%`);
@@ -72,16 +80,27 @@ export async function getJobs(req, res, next) {
       orderClause = 'distance_km ASC, j.urgent DESC, j.created_at DESC';
     }
 
+    let hasAppliedSelect = 'false AS has_applied';
+    if (req.user?.id) {
+      values.push(req.user.id);
+      hasAppliedSelect = `EXISTS(SELECT 1 FROM applications WHERE job_id = j.id AND worker_id = $${values.length}) AS has_applied`;
+    }
+
     const query = `
       SELECT j.id, j.employer_id, j.title, j.description, j.job_type, j.location, 
              COALESCE(j.phone, u.phone) AS phone,
              j.latitude, j.longitude, j.map_url,
              ${distanceSelect},
+             ${hasAppliedSelect},
              j.pay, j.shift, j.slots, j.status, j.urgent, j.hidden_reason, j.created_at, j.updated_at,
+             j.shift_start_at, j.shift_end_at,
              COALESCE(ep.business_name, u.full_name) AS company,
              u.full_name AS employer_name,
              u.avatar_url AS employer_avatar,
              COALESCE(ep.rating, 5.0) AS employer_rating,
+             ep.reputation_score AS employer_reputation_score,
+             ep.reputation_level AS employer_reputation_level,
+             ep.on_time_pay_rate AS employer_on_time_pay_rate,
              COALESCE(ep.business_photo, u.business_photo, u.avatar_url) AS business_photo,
              u.is_verified AS employer_verified,
              (SELECT COUNT(*) FROM applications WHERE job_id = j.id AND status = 'accepted')::int AS accepted_count
@@ -101,7 +120,15 @@ export async function getJobs(req, res, next) {
 
 export async function getJobById(req, res, next) {
   try {
+    await processAutoLockExpiredJobs().catch(() => {});
     const { id } = req.params;
+    let hasAppliedSelect = 'false AS has_applied';
+    const values = [id];
+    if (req.user?.id) {
+      values.push(req.user.id);
+      hasAppliedSelect = `EXISTS(SELECT 1 FROM applications WHERE job_id = j.id AND worker_id = $${values.length}) AS has_applied`;
+    }
+
     const query = `
       SELECT j.*, 
              COALESCE(j.phone, u.phone) AS phone,
@@ -109,8 +136,12 @@ export async function getJobById(req, res, next) {
              u.full_name AS employer_name,
              u.avatar_url AS employer_avatar,
              COALESCE(ep.rating, 5.0) AS employer_rating,
+             ep.reputation_score AS employer_reputation_score,
+             ep.reputation_level AS employer_reputation_level,
+             ep.on_time_pay_rate AS employer_on_time_pay_rate,
              COALESCE(ep.business_photo, u.business_photo, u.avatar_url) AS business_photo,
              u.is_verified AS employer_verified,
+             ${hasAppliedSelect},
              (SELECT COUNT(*) FROM applications WHERE job_id = j.id AND status = 'accepted')::int AS accepted_count,
              ep.description AS employer_description,
              ep.address AS employer_address
@@ -119,7 +150,7 @@ export async function getJobById(req, res, next) {
       LEFT JOIN employer_profiles ep ON ep.user_id = j.employer_id
       WHERE j.id = $1
     `;
-    const result = await pool.query(query, [id]);
+    const result = await pool.query(query, values);
 
     if (!result.rowCount) {
       return res.status(404).json({ message: 'Không tìm thấy công việc.' });
@@ -162,6 +193,34 @@ export async function createJob(req, res, next) {
       });
     }
 
+    // Kiểm tra quy chế uy tín: NTD mức Yếu chỉ được mở tối đa 1 tin (yeu_max_open_jobs = 1)
+    const empProfileCheck = await pool.query('SELECT reputation_level FROM employer_profiles WHERE user_id = $1', [req.user.id]);
+    if (empProfileCheck.rows[0]?.reputation_level === 'yeu') {
+      const openJobsCountRes = await pool.query("SELECT COUNT(*)::int AS count FROM jobs WHERE employer_id = $1 AND status = 'open'", [req.user.id]);
+      if ((openJobsCountRes.rows[0]?.count || 0) >= 1) {
+        return res.status(403).json({
+          message: 'Theo quy chế uy tín ViệcGần, Nhà tuyển dụng ở mức Yếu chỉ được phép mở tối đa 1 tin tuyển dụng cùng lúc.'
+        });
+      }
+    }
+
+    // Xử lý thời điểm bắt đầu và kết thúc ca (shift_start_at, shift_end_at)
+    let finalShiftStart = req.body.shiftStartAt ? new Date(req.body.shiftStartAt) : null;
+    let finalShiftEnd = req.body.shiftEndAt ? new Date(req.body.shiftEndAt) : null;
+
+    if (!finalShiftStart || !finalShiftEnd || isNaN(finalShiftStart.getTime()) || isNaN(finalShiftEnd.getTime())) {
+      const parsed = parseShiftTimes(shift, new Date());
+      if (parsed.startAt && parsed.endAt) {
+        finalShiftStart = parsed.startAt;
+        finalShiftEnd = parsed.endAt;
+        const now = new Date();
+        if (!/\((\d{1,2})[-/](\d{1,2})\)/.test(String(shift)) && finalShiftStart < now) {
+          finalShiftStart.setDate(finalShiftStart.getDate() + 1);
+          finalShiftEnd.setDate(finalShiftEnd.getDate() + 1);
+        }
+      }
+    }
+
     let contactPhone = String(phone || '').replace(/\s+/g, '');
     if (!contactPhone) {
       contactPhone = emp?.phone || req.user?.phone || '';
@@ -183,6 +242,15 @@ export async function createJob(req, res, next) {
 
     let lat = latitude ? Number(latitude) : null;
     let lng = longitude ? Number(longitude) : null;
+
+    if (lat !== null && lng !== null) {
+      if (isNaN(lat) || isNaN(lng) || lat < 8.0 || lat > 24.0 || lng < 102.0 || lng > 110.0) {
+        return res.status(400).json({
+          message: 'Tọa độ địa lý không hợp lệ hoặc nằm ngoài phạm vi lãnh thổ Việt Nam (Vĩ độ: 8.0 - 24.0, Kinh độ: 102.0 - 110.0).'
+        });
+      }
+    }
+
     let finalMapUrl = mapUrl;
 
     const isDefaultCoords = lat && lng && Math.abs(lat - 20.985651) < 0.0001 && Math.abs(lng - 105.797204) < 0.0001;
@@ -198,15 +266,15 @@ export async function createJob(req, res, next) {
       }
     }
 
-    if (!finalMapUrl && location) {
+    if (!finalMapUrl && lat && lng) {
+      finalMapUrl = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`;
+    } else if (!finalMapUrl && location) {
       finalMapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`;
-    } else if (!finalMapUrl && lat && lng) {
-      finalMapUrl = `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
     }
 
     const result = await pool.query(
-      `INSERT INTO jobs(employer_id, title, description, job_type, location, phone, distance_km, pay, shift, slots, urgent, latitude, longitude, map_url)
-       VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+      `INSERT INTO jobs(employer_id, title, description, job_type, location, phone, distance_km, pay, shift, slots, urgent, latitude, longitude, map_url, shift_start_at, shift_end_at)
+       VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
        RETURNING *`,
       [
         req.user.id,
@@ -222,7 +290,9 @@ export async function createJob(req, res, next) {
         Boolean(urgent),
         lat,
         lng,
-        finalMapUrl
+        finalMapUrl,
+        finalShiftStart,
+        finalShiftEnd
       ]
     );
 

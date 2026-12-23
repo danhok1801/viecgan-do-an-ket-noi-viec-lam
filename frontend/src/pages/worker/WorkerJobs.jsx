@@ -3,11 +3,20 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, toJob } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import Icon from '../../components/Icon';
-import { JobRow } from '../../components/JobCard';
+import { JobCard, JobRow } from '../../components/JobCard';
 import JobModal from '../../components/JobModal';
 import { EmployerReviewsModal } from '../../components/Modals';
+import Pagination from '../../components/Pagination';
 
 import MapLocationPicker from '../../components/MapLocationPicker';
+import LocationPicker from '../../components/map/LocationPicker';
+import JobMap from '../../components/map/JobMap';
+import AdvancedJobFilter, {
+  DEFAULT_FILTERS,
+  applyJobFilters,
+  countActiveFilters
+} from '../../components/AdvancedJobFilter';
+import SidebarJobFilter from '../../components/SidebarJobFilter';
 
 export default function WorkerJobs() {
   const { user, notify, categories, locations } = useAuth();
@@ -35,14 +44,10 @@ export default function WorkerJobs() {
     lng: 105.797204
   });
 
-  // Filters
-  const [query, setQuery] = useState('');
-  const [area, setArea] = useState('Tất cả khu vực');
-  const [type, setType] = useState('Tất cả loại việc');
-  const [minPay, setMinPay] = useState('');
-  const [maxDistance, setMaxDistance] = useState(100); // 100 = Tất cả khoảng cách
-  const [onlyVerified, setOnlyVerified] = useState(false);
-  const [sortBy, setSortBy] = useState('nearest');
+  // Filters - Bộ lọc nâng cao hợp nhất
+  const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const [viewMode, setViewMode] = useState('list'); // 'list' | 'map'
 
   // Modals & Selection
   const [selectedJob, setSelectedJob] = useState(null);
@@ -71,7 +76,9 @@ export default function WorkerJobs() {
       const d = await api('/me/applications');
       const apps = d.applications || [];
       setMyApplications(apps);
-      setApplied(apps.map((a) => a.job_id));
+      const appliedIds = apps.map((a) => a.job_id);
+      setApplied(appliedIds);
+      localStorage.setItem('viecgan_applied', JSON.stringify(appliedIds));
     } catch {
       // Bỏ qua nếu lỗi
     }
@@ -82,19 +89,11 @@ export default function WorkerJobs() {
     setError('');
     try {
       const params = new URLSearchParams();
-      if (query.trim()) params.set('q', query.trim());
-      if (area && area !== 'Tất cả khu vực') params.set('location', area);
-      if (type && type !== 'Tất cả loại việc') params.set('type', type);
-      if (minPay) params.set('minPay', minPay);
-
       if (workerCoords?.lat && workerCoords?.lng) {
         params.set('lat', workerCoords.lat);
         params.set('lng', workerCoords.lng);
       }
-      if (maxDistance && maxDistance !== 100) {
-        params.set('maxDistance', maxDistance);
-      }
-      params.set('sortBy', sortBy);
+      params.set('sortBy', filters.sortBy || 'nearest');
 
       const res = await api('/jobs?' + params.toString());
       setJobs((res.jobs || []).map(toJob));
@@ -104,7 +103,7 @@ export default function WorkerJobs() {
     } finally {
       setBusy(false);
     }
-  }, [query, area, type, minPay, workerCoords, maxDistance, sortBy]);
+  }, [workerCoords, filters.sortBy]);
 
   useEffect(() => {
     loadJobs();
@@ -164,6 +163,13 @@ export default function WorkerJobs() {
     );
   };
 
+  // Nút hành động nhanh: "Việc gần tôi" (Lấy GPS + Lọc gần nhất trong 5km)
+  const handleFindNearbyJobs = () => {
+    setFilters((p) => ({ ...p, sortBy: 'nearest', maxDistance: 5 }));
+    handleUseCurrentGPS();
+    notify?.('Đang định vị và lọc các việc làm trong bán kính 5 km gần bạn nhất...');
+  };
+
   const toggleFav = useCallback((id) => {
     setFavorites((prev) => {
       const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
@@ -198,12 +204,29 @@ export default function WorkerJobs() {
   };
 
   const filtered = useMemo(() => {
-    return jobs.filter((j) => {
-      if (onlyVerified && !j.verified) return false;
-      if (maxDistance && maxDistance !== 100 && j.distance > maxDistance) return false;
-      return true;
-    });
-  }, [jobs, onlyVerified, maxDistance]);
+    return applyJobFilters(jobs, filters);
+  }, [jobs, filters]);
+
+  const [currentPage, setCurrentPage] = useState(1);
+  const PAGE_SIZE = 12; // 1 dòng 3 việc x 4 dòng = 12 việc / trang
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filters, filtered.length]);
+
+  const totalPages = Math.ceil(filtered.length / PAGE_SIZE) || 1;
+  const paginatedJobs = useMemo(() => {
+    const startIndex = (currentPage - 1) * PAGE_SIZE;
+    return filtered.slice(startIndex, startIndex + PAGE_SIZE);
+  }, [filtered, currentPage]);
+
+  const handlePageChange = (newPage) => {
+    if (newPage >= 1 && newPage <= totalPages) {
+      setCurrentPage(newPage);
+      const el = document.getElementById('worker-jobs-results');
+      if (el) el.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
 
   const isVerified = user?.verification_status === 'approved' || user?.is_verified;
 
@@ -395,14 +418,14 @@ export default function WorkerJobs() {
               }}
             >
               <span>
-                💡 <b>Hướng dẫn:</b> Bạn hãy gõ tên đường/ngõ ngách vào ô tìm kiếm, chọn gợi ý hoặc <b>kéo ghim đỏ</b> trên bản đồ đến vị trí mong muốn.
+                💡 <b>Hướng dẫn:</b> Bạn hãy gõ địa chỉ vào ô tìm kiếm, chọn gợi ý hoặc <b>bấm / kéo ghim đỏ</b> trên bản đồ OpenStreetMap đến vị trí bạn đang ở.
               </span>
               <span style={{ fontSize: 11.5, color: '#0f766e', fontWeight: 600 }}>
-                Giới hạn 12 quận nội thành Hà Nội
+                Khu vực Việt Nam
               </span>
             </div>
 
-            <MapLocationPicker
+            <LocationPicker
               value={tempAddress}
               latitude={tempCoords.lat}
               longitude={tempCoords.lng}
@@ -475,6 +498,7 @@ export default function WorkerJobs() {
       </div>
 
       {/* Header */}
+      {/* Header */}
       <div className="pageTitle">
         <div>
           <div className="eyebrow small">KHU VỰC NGƯỜI LAO ĐỘNG</div>
@@ -489,11 +513,14 @@ export default function WorkerJobs() {
           <Icon name="search" size={16} />
           <input
             placeholder="Tên công việc, quán ăn, cửa hàng..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            value={filters.query}
+            onChange={(e) => setFilters((p) => ({ ...p, query: e.target.value }))}
           />
         </div>
-        <select value={area} onChange={(e) => setArea(e.target.value)}>
+        <select
+          value={filters.area}
+          onChange={(e) => setFilters((p) => ({ ...p, area: e.target.value }))}
+        >
           <option value="Tất cả khu vực">Tất cả khu vực</option>
           {locations.map((loc) => (
             <option key={loc.id} value={loc.name}>
@@ -501,7 +528,10 @@ export default function WorkerJobs() {
             </option>
           ))}
         </select>
-        <select value={type} onChange={(e) => setType(e.target.value)}>
+        <select
+          value={filters.type}
+          onChange={(e) => setFilters((p) => ({ ...p, type: e.target.value }))}
+        >
           <option value="Tất cả loại việc">Tất cả loại việc</option>
           {categories.map((c) => (
             <option key={c.id} value={c.name}>
@@ -509,14 +539,58 @@ export default function WorkerJobs() {
             </option>
           ))}
         </select>
-        <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+        <select
+          value={filters.sortBy}
+          onChange={(e) => setFilters((p) => ({ ...p, sortBy: e.target.value }))}
+        >
           <option value="nearest">Gần tôi nhất</option>
           <option value="pay_desc">Lương cao nhất</option>
           <option value="urgent">Cần gấp trước</option>
+          <option value="newest">Mới nhất</option>
         </select>
+        <button
+          type="button"
+          onClick={() => setIsFilterOpen(!isFilterOpen)}
+          style={{
+            padding: '8px 14px',
+            borderRadius: 8,
+            border: isFilterOpen ? '1.5px solid var(--brand, #0f766e)' : '1px solid #cbd5e1',
+            background: isFilterOpen ? '#f0fdfa' : '#ffffff',
+            color: isFilterOpen ? 'var(--brand, #0f766e)' : '#334155',
+            fontWeight: 600,
+            fontSize: 13,
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            transition: 'all 0.15s ease'
+          }}
+        >
+          <Icon name="sliders" size={15} />
+          <span>Bộ lọc</span>
+          {countActiveFilters(filters) > 0 && (
+            <span
+              style={{
+                background: 'var(--brand, #0f766e)',
+                color: '#ffffff',
+                fontSize: 11,
+                fontWeight: 700,
+                borderRadius: '50%',
+                width: 18,
+                height: 18,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginLeft: 2
+              }}
+            >
+              {countActiveFilters(filters)}
+            </span>
+          )}
+        </button>
       </div>
 
-      {/* CÁC CHIP LỌC KHOẢNG CÁCH NHANH (GIAI ĐOẠN 4) */}
+      {/* CÁC CHIP LỌC KHOẢNG CÁCH NHANH & NÚT VIỆC GẦN TÔI */}
       <div
         style={{
           display: 'flex',
@@ -527,22 +601,48 @@ export default function WorkerJobs() {
           paddingBottom: 4
         }}
       >
-        <span style={{ fontSize: 12, color: '#64748b', whiteSpace: 'nowrap', fontWeight: 600 }}>
+        <button
+          type="button"
+          onClick={handleFindNearbyJobs}
+          disabled={isLocating}
+          style={{
+            fontSize: 12,
+            padding: '6px 14px',
+            borderRadius: 16,
+            background: '#047857',
+            color: '#ffffff',
+            border: 'none',
+            cursor: 'pointer',
+            whiteSpace: 'nowrap',
+            fontWeight: 700,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 5,
+            boxShadow: '0 2px 6px rgba(4, 120, 87, 0.3)'
+          }}
+          title="Tự động lấy vị trí GPS và lọc việc làm gần bạn nhất trong bán kính 5 km"
+        >
+          <span>🎯</span>
+          <span>{isLocating ? 'Đang định vị...' : 'Việc gần tôi'}</span>
+        </button>
+
+        <span style={{ fontSize: 12, color: '#64748b', whiteSpace: 'nowrap', fontWeight: 600, marginLeft: 4 }}>
           Bán kính:
         </span>
         {[
           { value: 100, label: 'Tất cả khoảng cách' },
-          { value: 3, label: '≤ 3 km (Rất gần - đi bộ/xe đạp)' },
-          { value: 5, label: '≤ 5 km (Dưới 10 phút)' },
+          { value: 1, label: '≤ 1 km (Đi bộ)' },
+          { value: 3, label: '≤ 3 km (Rất gần)' },
+          { value: 5, label: '≤ 5 km (Dưới 10p)' },
           { value: 10, label: '≤ 10 km (Nội thành)' },
           { value: 20, label: '≤ 20 km (Mở rộng)' }
         ].map((chip) => {
-          const isSelected = maxDistance === chip.value;
+          const isSelected = filters.maxDistance === chip.value;
           return (
             <button
               key={chip.value}
               type="button"
-              onClick={() => setMaxDistance(chip.value)}
+              onClick={() => setFilters((p) => ({ ...p, maxDistance: chip.value }))}
               style={{
                 fontSize: 12,
                 padding: '5px 12px',
@@ -562,61 +662,156 @@ export default function WorkerJobs() {
         })}
       </div>
 
-      {/* Body content */}
-      <div className="results">
-        <div className="resultTop">
-          <span>Tìm thấy <b>{filtered.length}</b> việc làm phù hợp</span>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={onlyVerified}
-              onChange={(e) => setOnlyVerified(e.target.checked)}
-            />
-            Chỉ xem nhà tuyển dụng đã xác thực
-          </label>
-        </div>
+      {/* KHUNG CONTENT CHIA 2 CỘT: BỘ LỌC NÂNG CAO BÊN TRÁI & KẾT QUẢ VIỆC LÀM BÊN PHẢI */}
+      <div className="contentSplit" style={{ marginTop: 20 }}>
+        {/* CỘT LỌC NÂNG CAO BÊN TRÁI CỐ ĐỊNH, DỄ DÙNG */}
+        <SidebarJobFilter
+          filters={filters}
+          setFilters={setFilters}
+          categories={categories}
+          locations={locations}
+          totalResults={filtered.length}
+          onReset={() => setFilters(DEFAULT_FILTERS)}
+        />
 
-        {busy ? (
-          <div className="emptyState">
-            <div className="loadingBar" />
-            <p>Đang tải danh sách việc làm...</p>
+        {/* Cột danh sách việc làm bên phải - Lưới hình chữ nhật 4 việc/dòng (4 dòng = 16 việc/trang) */}
+        <div className="results" id="worker-jobs-results">
+          <div className="resultTop" style={{ flexWrap: 'wrap', gap: 10 }}>
+            <span>Tìm thấy <b>{filtered.length}</b> việc làm phù hợp {viewMode === 'list' && `(Trang ${currentPage}/${totalPages})`}</span>
+            
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={filters.verifiedOnly}
+                  onChange={(e) => setFilters((p) => ({ ...p, verifiedOnly: e.target.checked }))}
+                />
+                Chỉ xem NTD đã xác thực
+              </label>
+
+              {/* BỘ CHUYỂN ĐỔI CHẾ ĐỘ: DANH SÁCH ⇄ BẢN ĐỒ */}
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  background: '#f1f5f9',
+                  padding: 3,
+                  borderRadius: 8,
+                  border: '1px solid #cbd5e1'
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setViewMode('list')}
+                  style={{
+                    padding: '5px 12px',
+                    borderRadius: 6,
+                    fontSize: 12.5,
+                    fontWeight: viewMode === 'list' ? 700 : 500,
+                    background: viewMode === 'list' ? '#ffffff' : 'transparent',
+                    color: viewMode === 'list' ? '#0f766e' : '#64748b',
+                    border: 'none',
+                    boxShadow: viewMode === 'list' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 5
+                  }}
+                >
+                  <span>☰</span>
+                  <span>Danh sách</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setViewMode('map')}
+                  style={{
+                    padding: '5px 12px',
+                    borderRadius: 6,
+                    fontSize: 12.5,
+                    fontWeight: viewMode === 'map' ? 700 : 500,
+                    background: viewMode === 'map' ? '#ffffff' : 'transparent',
+                    color: viewMode === 'map' ? '#0f766e' : '#64748b',
+                    border: 'none',
+                    boxShadow: viewMode === 'map' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 5
+                  }}
+                >
+                  <span>🗺️</span>
+                  <span>Bản đồ</span>
+                </button>
+              </div>
+            </div>
           </div>
-        ) : error ? (
-          <div className="emptyState">
-            <b>{error}</b>
-            <button className="primaryBtn" onClick={loadJobs} style={{ marginTop: 10 }}>
-              Thử tải lại
-            </button>
-          </div>
-        ) : filtered.length === 0 ? (
-          <div className="emptyState" style={{ padding: '40px 20px' }}>
-            <span style={{ fontSize: 32 }}>🔍</span>
-            <b>Không tìm thấy công việc phù hợp với tiêu chí lọc.</b>
-            <p>Hãy thử tăng bán kính khoảng cách hoặc chọn khu vực lân cận.</p>
-            <button
-              className="outlineBtn"
-              onClick={() => {
-                setQuery('');
-                setArea('Tất cả khu vực');
-                setType('Tất cả loại việc');
-                setMaxDistance(100);
-                setOnlyVerified(false);
-              }}
-            >
-              Đặt lại bộ lọc
-            </button>
-          </div>
-        ) : (
-          filtered.map((job) => (
-            <JobRow
-              key={job.id}
-              job={job}
-              favorite={favorites.includes(job.id)}
-              toggleFav={toggleFav}
-              setSelected={setSelectedJob}
-            />
-          ))
-        )}
+
+          {busy ? (
+            <div className="emptyState">
+              <div className="loadingBar" />
+              <p>Đang tải danh sách việc làm...</p>
+            </div>
+          ) : error ? (
+            <div className="emptyState">
+              <b>{error}</b>
+              <button className="primaryBtn" onClick={loadJobs} style={{ marginTop: 10 }}>
+                Thử tải lại
+              </button>
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="emptyState" style={{ padding: '40px 20px' }}>
+              <span style={{ fontSize: 32 }}>🔍</span>
+              <b>Không tìm thấy công việc phù hợp với tiêu chí lọc.</b>
+              <p>Hãy thử tăng bán kính khoảng cách hoặc chọn ngày/ca làm khác ở cột lọc bên trái.</p>
+              <button
+                className="outlineBtn"
+                onClick={() => setFilters(DEFAULT_FILTERS)}
+              >
+                Đặt lại bộ lọc
+              </button>
+            </div>
+          ) : viewMode === 'map' ? (
+            /* CHẾ ĐỘ XEM TRÊN BẢN ĐỒ OPENSTREETMAP */
+            <div style={{ marginTop: 8 }}>
+              <JobMap
+                jobs={filtered}
+                workerCoords={workerCoords}
+                workerAddress={workerAddress}
+                maxDistance={filters.maxDistance}
+                onSelectJob={setSelectedJob}
+                onUseGPS={handleUseCurrentGPS}
+                isLocating={isLocating}
+                height={560}
+              />
+            </div>
+          ) : (
+            <>
+              {/* Lưới hình chữ nhật 3 cột căn chỉnh đẹp mắt (1 dòng 3 việc, 4 dòng = 12 việc / trang) */}
+              <div className="grid-3-cols">
+                {paginatedJobs.map((job) => (
+                  <JobCard
+                    key={job.id}
+                    job={job}
+                    favorite={favorites.includes(job.id)}
+                    toggleFav={toggleFav}
+                    setSelected={setSelectedJob}
+                    isApplied={applied.includes(job.id) || job.hasApplied}
+                  />
+                ))}
+              </div>
+
+              {/* Thanh phân trang chuyển trang tiếp theo */}
+              <Pagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalItems={filtered.length}
+                pageSize={PAGE_SIZE}
+                onPageChange={handlePageChange}
+              />
+            </>
+          )}
+        </div>
       </div>
 
       {/* Modals */}

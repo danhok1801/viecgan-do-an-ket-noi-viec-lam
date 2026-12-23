@@ -1,10 +1,44 @@
-import React from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Icon } from '../components/Icon.jsx';
 import { JobCard } from '../components/JobCard.jsx';
+import AdvancedJobFilter, { DEFAULT_FILTERS, countActiveFilters } from '../components/AdvancedJobFilter.jsx';
+import SidebarJobFilter from '../components/SidebarJobFilter.jsx';
+import Pagination from '../components/Pagination.jsx';
 
-export default function HomePage({ query, setQuery, filtered, favorites, toggleFav, setSelected, jobsError, retry }) {
+export default function HomePage({
+  query, setQuery,
+  filters, setFilters,
+  isFilterOpen, setIsFilterOpen,
+  filtered = [], allJobsCount = 0,
+  favorites, toggleFav,
+  setSelected, jobsError, retry,
+  categories = [], locations = []
+}) {
   const navigate = useNavigate();
+  const activeFilterCount = filters ? countActiveFilters(filters) : 0;
+
+  const [currentPage, setCurrentPage] = useState(1);
+  const PAGE_SIZE = 12; // 1 dòng 3 việc x 4 dòng = 12 việc / trang
+
+  // Khi bộ lọc thay đổi, tự động quay về trang 1
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filters, filtered.length]);
+
+  const totalPages = Math.ceil(filtered.length / PAGE_SIZE) || 1;
+  const paginatedJobs = useMemo(() => {
+    const startIndex = (currentPage - 1) * PAGE_SIZE;
+    return filtered.slice(startIndex, startIndex + PAGE_SIZE);
+  }, [filtered, currentPage]);
+
+  const handlePageChange = (newPage) => {
+    if (newPage >= 1 && newPage <= totalPages) {
+      setCurrentPage(newPage);
+      const el = document.getElementById('featured-jobs-section');
+      if (el) el.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
 
   const workerBenefits = [
     { icon: 'map', title: 'Việc gần bạn 3–7km', desc: 'Lọc theo từng quận huyện Hà Nội, tiết kiệm tối đa thời gian di chuyển.' },
@@ -34,7 +68,16 @@ export default function HomePage({ query, setQuery, filtered, favorites, toggleF
 
       {/* Hero Section */}
       <section className="hero">
-        <div className="container heroGrid">
+        <div
+          className="container heroGrid"
+          style={{
+            width: 'min(1240px, calc(100% - 32px))',
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.28fr)',
+            gap: 36,
+            alignItems: 'center'
+          }}
+        >
           <div>
             <div className="eyebrow"><span className="pulse"></span> Việc ngắn hạn · Hà Nội</div>
             <h1>Tìm việc <em>gần bạn.</em><br />Làm ngay, nhận đúng.</h1>
@@ -47,15 +90,39 @@ export default function HomePage({ query, setQuery, filtered, favorites, toggleF
               <div className="searchField">
                 <Icon name="search" />
                 <input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  value={filters ? filters.query : (query || '')}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (setFilters) setFilters((prev) => ({ ...prev, query: val }));
+                    else if (setQuery) setQuery(val);
+                  }}
                   placeholder="Bạn muốn tìm công việc gì?"
                   onKeyDown={(e) => e.key === 'Enter' && navigate('/jobs')}
                 />
               </div>
-              <div className="searchField area">
+              <div className="searchField area" style={{ minWidth: 150 }}>
                 <Icon name="map" />
-                <span>Hà Nội</span>
+                <select
+                  value={filters?.area || 'Tất cả khu vực'}
+                  onChange={(e) => {
+                    if (setFilters) setFilters((prev) => ({ ...prev, area: e.target.value }));
+                  }}
+                  style={{
+                    border: 'none',
+                    background: 'transparent',
+                    outline: 'none',
+                    cursor: 'pointer',
+                    fontWeight: 600,
+                    fontSize: 13,
+                    width: '100%',
+                    color: '#0f172a'
+                  }}
+                >
+                  <option value="Tất cả khu vực">Toàn Hà Nội</option>
+                  {locations.map((loc) => (
+                    <option key={loc.id} value={loc.name}>{loc.name}</option>
+                  ))}
+                </select>
               </div>
               <button onClick={() => navigate('/jobs')} className="searchBtn">
                 Tìm việc <Icon name="arrow" size={17} />
@@ -64,27 +131,87 @@ export default function HomePage({ query, setQuery, filtered, favorites, toggleF
 
             <div className="quickTags">
               <span>Phổ biến:</span>
-              <button onClick={() => { setQuery('phụ bếp'); navigate('/jobs'); }}>Phụ bếp</button>
-              <button onClick={() => { setQuery('phục vụ'); navigate('/jobs'); }}>Phục vụ</button>
-              <button onClick={() => { setQuery('bốc xếp'); navigate('/jobs'); }}>Bốc xếp</button>
-              <button onClick={() => { setQuery('đóng gói'); navigate('/jobs'); }}>Đóng gói</button>
+              {['phụ bếp', 'phục vụ', 'bốc xếp', 'đóng gói', 'pha chế', 'thu ngân'].map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  style={{
+                    background: (filters?.query || '').toLowerCase() === tag ? '#0f766e' : '',
+                    color: (filters?.query || '').toLowerCase() === tag ? '#ffffff' : ''
+                  }}
+                  onClick={() => {
+                    const nextVal = (filters?.query || '').toLowerCase() === tag ? '' : tag;
+                    if (setFilters) setFilters((p) => ({ ...p, query: nextVal }));
+                    else if (setQuery) setQuery(nextVal);
+                  }}
+                >
+                  {tag.charAt(0).toUpperCase() + tag.slice(1)}
+                </button>
+              ))}
             </div>
           </div>
 
-          <div className="heroCard">
-            <div className="miniMap">
-              <div className="mapGrid"></div>
-              <div className="mapPin p1"></div>
-              <div className="mapPin p2"></div>
-              <div className="mapPin p3"></div>
-              <div className="mapCenter">Bạn đang ở đây</div>
+          <div
+            className="heroCard"
+            style={{
+              padding: '16px',
+              borderRadius: 22,
+              background: '#ffffff',
+              border: '1px solid #e2ebe8',
+              boxShadow: '0 20px 50px rgba(15,118,110,0.16)',
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 14,
+              width: '100%',
+              boxSizing: 'border-box'
+            }}
+          >
+            <div
+              style={{
+                borderRadius: 16,
+                overflow: 'hidden',
+                border: '1px solid #d8e5e1',
+                background: '#f8fafc',
+                position: 'relative',
+                boxShadow: '0 4px 16px rgba(0,0,0,0.06)'
+              }}
+            >
+              <img
+                src="/hero-job-categories.png"
+                alt="8 Lĩnh vực việc làm theo ca phổ biến nhất tại ViệcGần: Dịch vụ, Vận chuyển, Phục vụ, Kho vận, Sự kiện, Chạy tiệc, Xây dựng, Trợ giảng"
+                style={{
+                  width: '100%',
+                  height: 'auto',
+                  display: 'block',
+                  objectFit: 'contain'
+                }}
+              />
             </div>
-            <div className="nearby">
+
+            <div
+              className="nearby"
+              style={{
+                padding: '4px 6px 2px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 10
+              }}
+            >
               <div>
-                <b>Việc quanh bạn</b>
-                <span>Trong bán kính 7km</span>
+                <b style={{ fontSize: 16, color: '#0f172a', display: 'flex', alignItems: 'center', gap: 6, fontWeight: 800 }}>
+                  <span>🌟</span> 8 Lĩnh vực việc làm theo ca phổ biến nhất
+                </b>
+                <span style={{ fontSize: 12.5, color: '#64748b', marginTop: 3, display: 'block' }}>
+                  Dịch vụ · Vận chuyển · Phục vụ · Kho vận · Sự kiện · Chạy tiệc · Xây dựng · Trợ giảng
+                </span>
               </div>
-              <strong>{filtered.length}+ <small>việc đang mở</small></strong>
+              <div style={{ textAlign: 'right', minWidth: 90 }}>
+                <strong style={{ fontSize: 22, color: 'var(--brand)', fontWeight: 800 }}>{filtered.length}+</strong>
+                <small style={{ display: 'block', fontSize: 12, color: '#64748b', fontWeight: 600 }}>việc đang mở</small>
+              </div>
             </div>
           </div>
         </div>
@@ -117,30 +244,81 @@ export default function HomePage({ query, setQuery, filtered, favorites, toggleF
         </div>
       </section>
 
-      {/* Featured Jobs */}
-      <section className="section">
+      {/* Featured Jobs - Chia 2 cột: Bộ lọc nâng cao bên trái & Danh sách việc làm bên phải */}
+      <section className="section" id="featured-jobs-section">
         <div className="container">
           <div className="sectionHead">
             <div>
               <div className="eyebrow small">VIỆC MỚI TRONG NGÀY</div>
               <h2>Việc làm ngắn hạn nổi bật</h2>
-              <p>Ưu tiên những công việc rõ ràng, gần bạn và phù hợp thời gian rảnh.</p>
+              <p>
+                {activeFilterCount > 0
+                  ? `Đang áp dụng ${activeFilterCount} tiêu chí lọc nâng cao ở cột trái · Tìm thấy ${filtered.length} việc làm phù hợp.`
+                  : `Bộ lọc nâng cao bên trái giúp bạn lọc nhanh theo ngày, ca, mức lương & bán kính.`}
+              </p>
             </div>
             <Link to="/jobs" className="textBtn" style={{ textDecoration: 'none' }}>
-              Xem tất cả ({filtered.length}) <Icon name="arrow" size={16} />
+              Xem toàn bộ ({filtered.length}) <Icon name="arrow" size={16} />
             </Link>
           </div>
 
-          <div className="jobGrid">
-            {filtered.slice(0, 4).map((j) => (
-              <JobCard
-                key={j.id}
-                job={j}
-                favorite={favorites.includes(j.id)}
-                toggleFav={toggleFav}
-                setSelected={setSelected}
+          <div className="contentSplit" style={{ marginTop: 20 }}>
+            {/* CỘT LỌC NÂNG CAO BÊN TRÁI THAY THẾ BỘ LỌC CŨ */}
+            {filters && setFilters && (
+              <SidebarJobFilter
+                filters={filters}
+                setFilters={setFilters}
+                categories={categories}
+                locations={locations}
+                totalResults={filtered.length}
+                onReset={() => setFilters(DEFAULT_FILTERS)}
               />
-            ))}
+            )}
+
+            {/* Cột danh sách việc làm bên phải */}
+            <div className="results">
+              {filtered.length === 0 ? (
+                <div className="emptyState" style={{ padding: '36px 16px', background: '#f8fafc', borderRadius: 16 }}>
+                  <span style={{ fontSize: 36 }}>🔍</span>
+                  <b>Không tìm thấy việc làm phù hợp với bộ lọc hiện tại.</b>
+                  <p>Hãy thử chọn "Tất cả các ngày", mở rộng bán kính ở cột lọc bên trái.</p>
+                  {setFilters && (
+                    <button
+                      type="button"
+                      className="outlineBtn"
+                      onClick={() => setFilters(DEFAULT_FILTERS)}
+                      style={{ marginTop: 10 }}
+                    >
+                      Xóa tất cả bộ lọc
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {/* Lưới 3 cột căn chỉnh đẹp mắt (1 dòng 3 việc, 4 dòng = 12 việc / trang) */}
+                  <div className="grid-3-cols">
+                    {paginatedJobs.map((j) => (
+                      <JobCard
+                        key={j.id}
+                        job={j}
+                        favorite={favorites.includes(j.id)}
+                        toggleFav={toggleFav}
+                        setSelected={setSelected}
+                      />
+                    ))}
+                  </div>
+
+                  {/* Thanh phân trang chuyển trang tiếp theo */}
+                  <Pagination
+                    currentPage={currentPage}
+                    totalPages={totalPages}
+                    totalItems={filtered.length}
+                    pageSize={PAGE_SIZE}
+                    onPageChange={handlePageChange}
+                  />
+                </>
+              )}
+            </div>
           </div>
         </div>
       </section>

@@ -7,7 +7,7 @@ import { api } from '../services/api';
 export default function AdminLayout({ children }) {
   const { user, handleLogout, toast, setToast } = useAuth();
   const navigate = useNavigate();
-  const [badgeCounts, setBadgeCounts] = useState({ verification: 0, reports: 0, support: 0 });
+  const [badgeCounts, setBadgeCounts] = useState({ verification: 0, reports: 0, support: 0, appeals: 0 });
 
   useEffect(() => {
     let mounted = true;
@@ -22,7 +22,10 @@ export default function AdminLayout({ children }) {
         const rCount = typeof res.stats?.active_reports === 'number'
           ? res.stats.active_reports
           : (res.reports || []).filter((r) => r.status === 'pending' || r.status === 'open' || r.status === 'reviewing').length;
-        setBadgeCounts({ verification: vCount, reports: rCount, support: unread.unreadCount || 0 });
+        const aCount = typeof res.stats?.active_appeals === 'number'
+          ? res.stats.active_appeals
+          : (res.reputationAppeals || []).filter((a) => a.status === 'open').length;
+        setBadgeCounts({ verification: vCount, reports: rCount, support: unread.unreadCount || 0, appeals: aCount });
       });
     };
 
@@ -35,8 +38,9 @@ export default function AdminLayout({ children }) {
   }, []);
 
   const onLogout = () => {
-    handleLogout();
-    navigate('/admin/login');
+    localStorage.removeItem('viecgan_token');
+    sessionStorage.setItem('viecgan_logout_notice', 'Đã đăng xuất an toàn khỏi tài khoản Quản trị viên.');
+    window.location.replace('/');
   };
 
   const navItems = [
@@ -44,6 +48,7 @@ export default function AdminLayout({ children }) {
     { label: 'Hỗ trợ & Trò chuyện', path: '/admin/support', badge: badgeCounts.support, icon: 'bell' },
     { label: 'Duyệt CCCD', path: '/admin/verification', badge: badgeCounts.verification, icon: 'shield' },
     { label: 'Báo cáo & Khiếu nại', path: '/admin/reports', badge: badgeCounts.reports, icon: 'bell' },
+    { label: 'Điểm uy tín & Kháng nghị', path: '/admin/reputation', badge: badgeCounts.appeals, icon: 'star' },
     { label: 'Tin tuyển dụng', path: '/admin/jobs', icon: 'brief' },
     { label: 'Người dùng', path: '/admin/users', icon: 'check' },
     { label: 'Đơn ứng tuyển', path: '/admin/applications', icon: 'clock' },

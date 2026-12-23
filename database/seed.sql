@@ -10,25 +10,25 @@
 INSERT INTO users (id, full_name, email, password_hash, raw_password, role, phone, age, avatar_url, id_card_front, id_card_back, is_verified, verification_status)
 VALUES 
   (1, 'Quản trị viên Hệ thống', 'admin@viecgan.local', '$2b$10$Mqn6g8bUJXB8z7c.hNXNyOl6ywJs2PqX/6O/jkOLporuLHOxTMu1W', '123456', 'admin', '0901234567', 35, '', '', '', TRUE, 'approved')
-ON CONFLICT (email) DO NOTHING;
+ON CONFLICT (email, role) DO NOTHING;
 
 -- ID 2: Nhà tuyển dụng 1 (Bếp Nhà Mộc)
 INSERT INTO users (id, full_name, email, password_hash, raw_password, role, phone, age, avatar_url, id_card_front, id_card_back, is_verified, verification_status)
 VALUES 
   (2, 'Bếp Nhà Mộc', 'employer@viecgan.local', '$2b$10$Mqn6g8bUJXB8z7c.hNXNyOl6ywJs2PqX/6O/jkOLporuLHOxTMu1W', '123456', 'employer', '0987654321', 32, '', '', '', TRUE, 'approved')
-ON CONFLICT (email) DO NOTHING;
+ON CONFLICT (email, role) DO NOTHING;
 
 -- ID 3: Nhà tuyển dụng 2 (The Corner Coffee)
 INSERT INTO users (id, full_name, email, password_hash, raw_password, role, phone, age, avatar_url, id_card_front, id_card_back, is_verified, verification_status)
 VALUES 
   (3, 'The Corner Coffee', 'cornercoffee@viecgan.local', '$2b$10$Mqn6g8bUJXB8z7c.hNXNyOl6ywJs2PqX/6O/jkOLporuLHOxTMu1W', '123456', 'employer', '0912345678', 29, '', '', '', TRUE, 'approved')
-ON CONFLICT (email) DO NOTHING;
+ON CONFLICT (email, role) DO NOTHING;
 
 -- ID 4: Người lao động 1 (Đã duyệt CCCD)
 INSERT INTO users (id, full_name, email, password_hash, raw_password, role, phone, age, avatar_url, id_card_front, id_card_back, is_verified, verification_status)
 VALUES 
   (4, 'Nguyễn Minh Anh', 'worker@viecgan.local', '$2b$10$Mqn6g8bUJXB8z7c.hNXNyOl6ywJs2PqX/6O/jkOLporuLHOxTMu1W', '123456', 'worker', '0933221100', 21, '', '', '', TRUE, 'approved')
-ON CONFLICT (email) DO NOTHING;
+ON CONFLICT (email, role) DO NOTHING;
 
 -- ID 5: Người lao động 2 (Chờ duyệt CCCD kèm mẫu ảnh đại diện và CCCD 2 mặt)
 INSERT INTO users (id, full_name, email, password_hash, raw_password, role, phone, age, avatar_url, id_card_front, id_card_back, is_verified, verification_status)
@@ -38,7 +38,7 @@ VALUES
    'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=600&q=80',
    'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=600&q=80',
    FALSE, 'pending')
-ON CONFLICT (email) DO NOTHING;
+ON CONFLICT (email, role) DO NOTHING;
 
 -- Đồng bộ sequence cho users
 SELECT setval(pg_get_serial_sequence('users', 'id'), COALESCE((SELECT MAX(id) FROM users), 1));
@@ -81,7 +81,7 @@ SELECT setval(pg_get_serial_sequence('applications', 'id'), COALESCE((SELECT MAX
 INSERT INTO reviews (id, job_id, reviewer_id, reviewee_id, rating, comment)
 VALUES 
   (1, 1, 4, 2, 5, 'Quán ăn sạch sẽ, anh chị chủ bếp chỉ bảo ân cần, ca làm xong thanh toán tiền ngay rất minh bạch.')
-ON CONFLICT (job_id, reviewer_id) DO NOTHING;
+ON CONFLICT (job_id, reviewer_id, reviewee_id) DO NOTHING;
 
 -- Đồng bộ sequence cho reviews
 SELECT setval(pg_get_serial_sequence('reviews', 'id'), COALESCE((SELECT MAX(id) FROM reviews), 1));

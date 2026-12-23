@@ -1,15 +1,16 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import Icon from '../../components/Icon';
-import ReportModal from '../../components/ReportModal';
 
 export default function WorkerReports() {
+  const navigate = useNavigate();
   const { notify } = useAuth();
   const [reports, setReports] = useState([]);
   const [busy, setBusy] = useState(true);
   const [filter, setFilter] = useState('all');
-  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [viewingPhoto, setViewingPhoto] = useState(null);
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -38,17 +39,17 @@ export default function WorkerReports() {
       <div className="dashboardHead" style={{ marginBottom: 20 }}>
         <div>
           <div className="eyebrow small" style={{ color: '#b91c1c' }}>BẢO VỆ QUYỀN LỢI NGƯỜI LAO ĐỘNG</div>
-          <h1>Báo cáo & Khiếu nại</h1>
+          <h1>Lịch sử Khiếu nại ca làm việc</h1>
           <p>
-            Theo dõi tiến độ xử lý các khiếu nại về bùng lương, tin sai sự thật hoặc quấy rối. Ban quản trị sẽ phản hồi và hỗ trợ bạn.
+            Theo dõi tiến độ xử lý và phán quyết trừ điểm uy tín từ Ban Quản trị. Khiếu nại chỉ được gửi trực tiếp từ ca làm việc bạn đã được nhận vào làm.
           </p>
         </div>
         <button
-          className="primaryBtn dangerBtn"
-          onClick={() => setShowCreateModal(true)}
+          className="outlineBtn"
+          onClick={() => navigate('/worker/applications')}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
         >
-          <Icon name="shield" size={16} /> Gửi khiếu nại mới
+          <Icon name="briefcase" size={16} /> Danh sách ca làm của tôi
         </button>
       </div>
 
@@ -93,16 +94,16 @@ export default function WorkerReports() {
       ) : filtered.length === 0 ? (
         <div className="emptyState" style={{ padding: '48px 16px', background: '#fff', borderRadius: 14, border: '1px solid var(--line)' }}>
           <span style={{ fontSize: 36 }}>🛡️</span>
-          <b style={{ fontSize: 16, marginTop: 8 }}>Chưa có báo cáo hoặc khiếu nại nào.</b>
-          <p style={{ color: 'var(--muted)', marginTop: 4 }}>
-            Nếu bạn gặp sự cố khi nhận việc (bùng công, bắt đặt cọc, thông tin sai sự thật), hãy bấm nút gửi khiếu nại để Ban quản trị can thiệp bảo vệ bạn.
+          <b style={{ fontSize: 16, marginTop: 8 }}>Chưa có khiếu nại nào được gửi.</b>
+          <p style={{ color: 'var(--muted)', marginTop: 4, maxWidth: 520, lineHeight: 1.5 }}>
+            Khiếu nại chỉ có thể được tạo trực tiếp tại ca làm việc mà bạn đã được tuyển dụng/làm việc. Nếu xảy ra tranh chấp hoặc bùng lương, vui lòng vào trang Lịch sử ứng tuyển để bấm Khiếu nại NTD.
           </p>
           <button
-            className="primaryBtn dangerBtn"
-            onClick={() => setShowCreateModal(true)}
+            className="primaryBtn"
+            onClick={() => navigate('/worker/applications')}
             style={{ marginTop: 14 }}
           >
-            Tạo khiếu nại ngay
+            📋 Xem lịch sử ca làm & ứng tuyển
           </button>
         </div>
       ) : (
@@ -158,9 +159,13 @@ export default function WorkerReports() {
                       <b>📌 Công việc liên quan:</b> <span style={{ color: '#0f172a', fontWeight: 600 }}>{r.job_title}</span>
                     </div>
                   )}
-                  {r.target_name && (
+                  {(r.target_name || r.target_contact) && (
                     <div>
-                      <b>🏢 Nhà tuyển dụng bị khiếu nại:</b> <span style={{ color: '#0f172a', fontWeight: 600 }}>{r.target_name}</span>
+                      <b>🏢 Nhà tuyển dụng bị khiếu nại:</b>{' '}
+                      <span style={{ color: '#0f172a', fontWeight: 600 }}>{r.target_name || r.target_contact}</span>
+                      {r.target_contact && r.target_name && (
+                        <span style={{ color: '#64748b', marginLeft: 4 }}>({r.target_contact})</span>
+                      )}
                     </div>
                   )}
                 </div>
@@ -181,15 +186,37 @@ export default function WorkerReports() {
                   <b>Nội dung bạn đã gửi:</b>
                   <p style={{ margin: '4px 0 0 0' }}>{r.description}</p>
                   {r.evidence_url && (
-                    <div style={{ marginTop: 8 }}>
-                      <a
-                        href={r.evidence_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        style={{ color: 'var(--brand)', textDecoration: 'none', fontWeight: 600 }}
-                      >
-                        🔗 Xem liên kết bằng chứng đính kèm ↗
-                      </a>
+                    <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px dashed #cbd5e1' }}>
+                      <div style={{ fontSize: 12, fontWeight: 700, color: '#0f766e', marginBottom: 6 }}>
+                        📸 Ảnh chụp bằng chứng đã gửi:
+                      </div>
+                      {r.evidence_url.startsWith('data:image/') || /\.(jpg|jpeg|png|webp|gif)($|\?)/i.test(r.evidence_url) ? (
+                        <img
+                          src={r.evidence_url}
+                          alt="Bằng chứng khiếu nại"
+                          onClick={() => setViewingPhoto(r.evidence_url)}
+                          style={{
+                            maxWidth: 200,
+                            maxHeight: 140,
+                            objectFit: 'contain',
+                            borderRadius: 8,
+                            border: '1px solid #cbd5e1',
+                            cursor: 'pointer',
+                            background: '#fff',
+                            boxShadow: '0 2px 4px rgba(0,0,0,0.06)'
+                          }}
+                          title="Bấm để xem ảnh phóng to"
+                        />
+                      ) : (
+                        <a
+                          href={r.evidence_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ color: 'var(--brand)', textDecoration: 'none', fontWeight: 600 }}
+                        >
+                          🔗 Xem liên kết bằng chứng đính kèm ↗
+                        </a>
+                      )}
                     </div>
                   )}
                 </div>
@@ -231,12 +258,69 @@ export default function WorkerReports() {
         </div>
       )}
 
-      {/* Modal tạo khiếu nại mới */}
-      <ReportModal
-        isOpen={showCreateModal}
-        onClose={() => setShowCreateModal(false)}
-        onSuccess={load}
-      />
+      {/* Modal xem ảnh chụp bằng chứng phóng to */}
+      {viewingPhoto && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: 'rgba(0,0,0,0.85)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 9999,
+            padding: 20
+          }}
+          onClick={() => setViewingPhoto(null)}
+        >
+          <div
+            style={{
+              position: 'relative',
+              maxWidth: '90vw',
+              maxHeight: '90vh',
+              background: '#0f172a',
+              borderRadius: 12,
+              padding: 12,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center', marginBottom: 8, color: '#fff' }}>
+              <span style={{ fontWeight: 600, fontSize: 14 }}>📸 Ảnh chụp bằng chứng</span>
+              <button
+                type="button"
+                onClick={() => setViewingPhoto(null)}
+                style={{
+                  background: '#334155',
+                  color: '#fff',
+                  border: 'none',
+                  borderRadius: 6,
+                  padding: '4px 10px',
+                  cursor: 'pointer',
+                  fontWeight: 600
+                }}
+              >
+                ✕ Đóng
+              </button>
+            </div>
+            <img
+              src={viewingPhoto}
+              alt="Ảnh bằng chứng"
+              style={{
+                maxWidth: '100%',
+                maxHeight: 'calc(90vh - 60px)',
+                objectFit: 'contain',
+                borderRadius: 8
+              }}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

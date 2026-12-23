@@ -3,12 +3,14 @@ import { Link } from 'react-router-dom';
 import { api, formatMoney } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import Icon from '../../components/Icon';
+import ReputationBadge from '../../components/ReputationBadge';
 
 export default function AdminUsers() {
   const { notify } = useAuth();
   const [users, setUsers] = useState([]);
   const [busy, setBusy] = useState(true);
   const [roleFilter, setRoleFilter] = useState('all');
+  const [repFilter, setRepFilter] = useState('all');
   const [search, setSearch] = useState('');
 
   // Quản lý hiển thị mật khẩu từng tài khoản trong bảng
@@ -153,6 +155,12 @@ export default function AdminUsers() {
 
   const filtered = users.filter((u) => {
     if (roleFilter !== 'all' && u.role !== roleFilter) return false;
+    if (repFilter !== 'all') {
+      if (repFilter === 'gioi' && u.reputation_level !== 'gioi') return false;
+      if (repFilter === 'kha' && u.reputation_level !== 'kha') return false;
+      if (repFilter === 'yeu' && u.reputation_level !== 'yeu') return false;
+      if (repFilter === 'unrated' && (u.reputation_score !== null && u.reputation_score !== undefined)) return false;
+    }
     if (search.trim()) {
       const s = search.toLowerCase();
       return (
@@ -212,6 +220,36 @@ export default function AdminUsers() {
         </div>
       </div>
 
+      {/* Bộ lọc Thang điểm uy tín */}
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 16, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: 12, fontWeight: 700, color: '#475569' }}>Lọc uy tín:</span>
+        {[
+          { key: 'all', label: 'Tất cả mức điểm', count: users.length },
+          { key: 'gioi', label: '🌟 Giỏi (≥ 70đ)', count: users.filter((u) => u.reputation_level === 'gioi').length },
+          { key: 'kha', label: '⚖️ Khá (30 - 69đ)', count: users.filter((u) => u.reputation_level === 'kha').length },
+          { key: 'yeu', label: '⚠️ Yếu (< 30đ)', count: users.filter((u) => u.reputation_level === 'yeu').length },
+          { key: 'unrated', label: '⏳ Chưa cấp điểm', count: users.filter((u) => u.reputation_score === null || u.reputation_score === undefined).length }
+        ].map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            onClick={() => setRepFilter(tab.key)}
+            style={{
+              padding: '4px 12px',
+              fontSize: 12,
+              borderRadius: 16,
+              border: repFilter === tab.key ? '1px solid #0f766e' : '1px solid #cbd5e1',
+              background: repFilter === tab.key ? '#0f766e' : '#fff',
+              color: repFilter === tab.key ? '#fff' : '#334155',
+              cursor: 'pointer',
+              fontWeight: repFilter === tab.key ? 700 : 500
+            }}
+          >
+            {tab.label} ({tab.count})
+          </button>
+        ))}
+      </div>
+
       {/* Bảng danh sách thành viên */}
       <div className="panel">
         {busy ? (
@@ -227,6 +265,7 @@ export default function AdminUsers() {
           filtered.map((u) => {
             const isPassVisible = Boolean(visiblePasswords[u.id]);
             const passwordToShow = u.raw_password || '123456';
+            const isLockedApply = u.apply_locked_until && new Date(u.apply_locked_until) > new Date();
 
             return (
               <div
@@ -252,6 +291,28 @@ export default function AdminUsers() {
                     <span className="rolePill" style={{ fontSize: 11, padding: '3px 8px' }}>
                       {u.role === 'worker' ? 'Người lao động' : u.role === 'employer' ? 'Nhà tuyển dụng' : 'Quản trị viên'}
                     </span>
+                    {u.role !== 'admin' && (
+                      <ReputationBadge
+                        score={u.reputation_score}
+                        level={u.reputation_level}
+                        isNew={Number(u.completed_jobs_count || 0) < 3}
+                        size="small"
+                      />
+                    )}
+                    {isLockedApply && (
+                      <span
+                        className="tag"
+                        style={{
+                          background: '#fef2f2',
+                          color: '#dc2626',
+                          border: '1px solid #fca5a5',
+                          fontSize: 11,
+                          fontWeight: 700
+                        }}
+                      >
+                        ⛔ Khóa nộp đơn đến {new Date(u.apply_locked_until).toLocaleDateString('vi-VN')}
+                      </span>
+                    )}
                     {u.is_verified && (
                       <span className="tag verifiedTag" style={{ fontSize: 11 }}>
                         <Icon name="shield" size={11} /> Đã xác thực
@@ -584,6 +645,52 @@ export default function AdminUsers() {
                             {target.is_verified ? 'Đã duyệt' : 'Chưa duyệt'}
                           </b>
                         </div>
+                      </div>
+
+                      {/* Điểm uy tín ViệcGần của người dùng */}
+                      <div style={{
+                        marginTop: 12,
+                        background: '#f8fafc',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: 10,
+                        padding: '12px 16px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: 12
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <span style={{ fontSize: 20 }}>🏅</span>
+                          <div>
+                            <span style={{ fontSize: 12, color: '#64748b', display: 'block' }}>Điểm uy tín ViệcGần</span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }}>
+                              <ReputationBadge
+                                score={target.reputation_score}
+                                level={target.reputation_level}
+                                isNew={Number(target.completed_jobs_count || 0) < 3}
+                                size="medium"
+                              />
+                              <span style={{ fontSize: 12, color: '#475569' }}>
+                                ({target.role === 'worker' ? `${target.completed_jobs_count || 0} ca hoàn thành` : `${target.total_jobs_posted || 0} tin đăng`})
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {target.apply_locked_until && new Date(target.apply_locked_until) > new Date() && (
+                          <div style={{
+                            background: '#fef2f2',
+                            color: '#b91c1c',
+                            border: '1px solid #fecaca',
+                            borderRadius: 8,
+                            padding: '4px 10px',
+                            fontSize: 12,
+                            fontWeight: 600
+                          }}>
+                            ⛔ Đang bị khóa ứng tuyển đến {new Date(target.apply_locked_until).toLocaleDateString('vi-VN')}
+                          </div>
+                        )}
                       </div>
 
                       {/* 3. CĂN CƯỚC CÔNG DÂN 2 MẶT & ẢNH ĐẠI DIỆN */}

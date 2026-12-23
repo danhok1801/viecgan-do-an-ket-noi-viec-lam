@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authenticate, authorize } from '../middleware/auth.js';
+import { authenticate, authorize, optionalAuthenticate } from '../middleware/auth.js';
 import * as authCtrl from '../controllers/authController.js';
 import * as jobCtrl from '../controllers/jobController.js';
 import * as appCtrl from '../controllers/applicationController.js';
@@ -45,10 +45,13 @@ router.post('/auth/register', authCtrl.register);
 router.post('/auth/login', authCtrl.login);
 router.get('/auth/linked-role', authenticate, authCtrl.getLinkedRole);
 router.post('/auth/switch-role', authenticate, authCtrl.switchRole);
+router.post('/auth/forgot-password', authCtrl.forgotPassword);
+router.post('/auth/verify-otp', authCtrl.verifyResetOtp);
+router.post('/auth/reset-password', authCtrl.resetPasswordWithToken);
 
 // 4. Jobs Routes
-router.get('/jobs', jobCtrl.getJobs);
-router.get('/jobs/:id', jobCtrl.getJobById);
+router.get('/jobs', optionalAuthenticate, jobCtrl.getJobs);
+router.get('/jobs/:id', optionalAuthenticate, jobCtrl.getJobById);
 router.post('/jobs', authenticate, authorize('employer', 'admin'), jobCtrl.createJob);
 router.patch('/jobs/:id/status', authenticate, jobCtrl.updateJobStatus);
 router.post('/jobs/:id/complete', authenticate, authorize('employer', 'admin'), jobCtrl.completeJob);
@@ -56,16 +59,26 @@ router.post('/jobs/:id/complete', authenticate, authorize('employer', 'admin'), 
 // 5. Applications Routes
 router.post('/jobs/:id/apply', authenticate, authorize('worker'), appCtrl.applyJob);
 router.patch('/applications/:id/status', authenticate, appCtrl.updateApplicationStatus);
+router.post('/applications/:id/cancel', authenticate, appCtrl.cancelApplication);
+router.post('/applications/:id/no-show', authenticate, authorize('employer', 'admin'), appCtrl.reportNoShow);
+router.post('/applications/:id/no-show/response', authenticate, authorize('worker'), appCtrl.respondNoShow);
+router.post('/applications/:id/confirm-payment', authenticate, authorize('worker'), appCtrl.confirmPayment);
 
 // 6. User / Profile / Dashboard Routes
 router.get('/me', authenticate, userCtrl.getMe);
 router.put('/me/profile', authenticate, userCtrl.updateProfile);
+router.put('/me/password', authenticate, userCtrl.changePassword);
 router.get('/me/applications', authenticate, authorize('worker'), userCtrl.getMyApplications);
 router.get('/employer/jobs', authenticate, authorize('employer', 'admin'), userCtrl.getEmployerJobs);
 router.get('/employer/applications', authenticate, authorize('employer', 'admin'), userCtrl.getEmployerApplications);
 router.get('/me/notifications', authenticate, userCtrl.getNotifications);
 router.patch('/notifications/:id/read', authenticate, userCtrl.markNotificationRead);
 router.post('/verification/request', authenticate, authorize('worker'), userCtrl.requestVerification);
+
+// 6.1. Reputation Routes (Điểm uy tín ViệcGần)
+router.get('/me/reputation', authenticate, userCtrl.getMyReputation);
+router.get('/users/:id/reputation', userCtrl.getUserReputation);
+router.post('/reputation/appeals', authenticate, userCtrl.createAppeal);
 
 // 7. Reviews Routes
 router.post('/reviews', authenticate, reviewCtrl.createReview);
@@ -84,6 +97,12 @@ router.patch('/admin/users/:id/lock', authenticate, authorize('admin'), adminCtr
 router.put('/admin/users/:id/password', authenticate, authorize('admin'), adminCtrl.updateUserPassword);
 router.patch('/admin/jobs/:id/moderation', authenticate, authorize('admin'), adminCtrl.moderateJob);
 router.patch('/admin/reports/:id', authenticate, authorize('admin'), adminCtrl.updateReportStatus);
+
+// 8.1. Admin Reputation Management (Quy tắc & Kháng nghị)
+router.get('/admin/reputation/rules', authenticate, authorize('admin'), adminCtrl.getReputationRules);
+router.put('/admin/reputation/rules/:code/:tier', authenticate, authorize('admin'), adminCtrl.updateReputationRule);
+router.get('/admin/reputation/appeals', authenticate, authorize('admin'), adminCtrl.getReputationAppeals);
+router.patch('/admin/reputation/appeals/:id', authenticate, authorize('admin'), adminCtrl.resolveReputationAppeal);
 
 // 9. Support & Chat Routes (NLĐ & NTD trò chuyện với Admin)
 router.get('/support/messages', authenticate, supportCtrl.getMyMessages);

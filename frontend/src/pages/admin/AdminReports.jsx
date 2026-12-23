@@ -10,8 +10,11 @@ export default function AdminReports() {
   const [filter, setFilter] = useState('all');
   const [activeReport, setActiveReport] = useState(null);
   const [targetStatus, setTargetStatus] = useState('resolved');
+  const [resolution, setResolution] = useState('confirmed');
+  const [penaltyRule, setPenaltyRule] = useState('none');
   const [adminNote, setAdminNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [viewingEvidence, setViewingEvidence] = useState(null);
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -38,6 +41,10 @@ export default function AdminReports() {
   const handleOpenProcess = (report) => {
     setActiveReport(report);
     setTargetStatus(report.status === 'open' ? 'resolved' : report.status);
+    setResolution(report.resolution || (report.status === 'dismissed' ? 'rejected' : 'confirmed'));
+    setPenaltyRule(report.penalty_rule_code ? `${report.penalty_rule_code}:${report.penalty_rule_tier || 'default'}` : (
+      report.category === 'no_show_dispute' ? 'BR-REP-04:first' : 'BR-REP-06:minor'
+    ));
     setAdminNote(report.admin_note || '');
   };
 
@@ -45,9 +52,17 @@ export default function AdminReports() {
     if (!activeReport) return;
     setSubmitting(true);
     try {
+      let penaltyRuleCode = null;
+      let penaltyRuleTier = null;
+      if (targetStatus === 'resolved' && resolution === 'confirmed' && penaltyRule !== 'none') {
+        const [code, tier] = penaltyRule.split(':');
+        penaltyRuleCode = code;
+        penaltyRuleTier = tier || 'default';
+      }
+
       const noteToSend = adminNote.trim() || (
         targetStatus === 'resolved'
-          ? 'Ban quản trị đã giải quyết thỏa đáng khiếu nại theo quy chế hệ thống.'
+          ? (resolution === 'confirmed' ? 'Xác nhận vi phạm quy chế. Đã áp dụng chế tài theo quy định.' : 'Đã xác minh và giải quyết khiếu nại theo quy chế hệ thống.')
           : targetStatus === 'dismissed'
           ? 'Khiếu nại không đủ bằng chứng hoặc đã được hai bên tự thương lượng.'
           : 'Ban quản trị đang tiếp nhận và liên hệ đối soát hai bên.'
@@ -57,11 +72,14 @@ export default function AdminReports() {
         method: 'PATCH',
         body: JSON.stringify({
           status: targetStatus,
-          adminNote: noteToSend
+          adminNote: noteToSend,
+          resolution: targetStatus === 'resolved' ? resolution : null,
+          penaltyRuleCode,
+          penaltyRuleTier
         })
       });
 
-      notify('Cập nhật trạng thái xử lý khiếu nại thành công!');
+      notify('Cập nhật trạng thái và phán quyết khiếu nại thành công!');
       setActiveReport(null);
       setAdminNote('');
       await load();
@@ -230,8 +248,15 @@ export default function AdminReports() {
                     {r.reporter_phone && <span style={{ color: '#64748b', marginLeft: 4 }}>({r.reporter_phone})</span>}
                   </div>
                   <div>
-                    <b>Đối tượng bị phản ánh:</b> <span style={{ color: '#b91c1c', fontWeight: 600 }}>{r.target_name || 'Chưa xác định'}</span>
-                    {r.target_phone && <span style={{ color: '#64748b', marginLeft: 4 }}>({r.target_phone})</span>}
+                    <b>Đối tượng bị phản ánh:</b>{' '}
+                    <span style={{ color: '#b91c1c', fontWeight: 600 }}>
+                      {r.target_name || r.target_contact || 'Chưa xác định'}
+                    </span>
+                    {(r.target_contact || r.target_phone || r.target_email) && (
+                      <span style={{ color: '#64748b', marginLeft: 4 }}>
+                        ({[r.target_contact, r.target_phone, r.target_email].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ')})
+                      </span>
+                    )}
                   </div>
                   {r.job_title && (
                     <div>
@@ -244,7 +269,7 @@ export default function AdminReports() {
                 <div
                   style={{
                     background: '#f8fafc',
-                    padding: '10px 14px',
+                    padding: '12px 14px',
                     borderRadius: 8,
                     border: '1px solid #e2e8f0',
                     fontSize: 13,
@@ -253,34 +278,92 @@ export default function AdminReports() {
                     whiteSpace: 'pre-line'
                   }}
                 >
-                  <b>Nội dung khiếu nại:</b> {r.description}
+                  <div>
+                    <b>Nội dung khiếu nại:</b> {r.description}
+                  </div>
+
+                  {/* Ảnh chụp bằng chứng */}
                   {r.evidence_url && (
-                    <div style={{ marginTop: 6 }}>
-                      <a
-                        href={r.evidence_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        style={{ color: '#0f766e', textDecoration: 'none', fontWeight: 600 }}
-                      >
-                        🔗 Link bằng chứng đính kèm ↗
-                      </a>
+                    <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed #cbd5e1' }}>
+                      <div style={{ fontSize: 12, fontWeight: 700, color: '#0f766e', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span>📸 Ảnh chụp bằng chứng đính kèm:</span>
+                        <span style={{ fontSize: 11, fontWeight: 400, color: '#64748b' }}>(Nhấn vào ảnh để xem kích thước lớn)</span>
+                      </div>
+                      {r.evidence_url.startsWith('data:image/') || /\.(jpg|jpeg|png|webp|gif)($|\?)/i.test(r.evidence_url) ? (
+                        <div style={{ display: 'inline-block' }}>
+                          <img
+                            src={r.evidence_url}
+                            alt="Ảnh chụp bằng chứng"
+                            onClick={() => setViewingEvidence(r.evidence_url)}
+                            style={{
+                              maxWidth: 240,
+                              maxHeight: 160,
+                              objectFit: 'contain',
+                              borderRadius: 8,
+                              border: '2px solid #0f766e',
+                              cursor: 'pointer',
+                              background: '#fff',
+                              boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)',
+                              transition: 'transform 0.15s ease'
+                            }}
+                            title="Bấm để phóng to xem chi tiết bằng chứng"
+                          />
+                        </div>
+                      ) : (
+                        <a
+                          href={r.evidence_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ color: '#0f766e', textDecoration: 'none', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                        >
+                          🔗 Mở liên kết tài liệu bằng chứng ↗
+                        </a>
+                      )}
                     </div>
                   )}
                 </div>
 
-                {/* Ghi chú của Admin nếu có */}
-                {r.admin_note && (
+                {/* Ghi chú & Phán quyết của Admin nếu có */}
+                {(r.admin_note || r.resolution || r.penalty_rule_code) && (
                   <div
                     style={{
-                      background: '#f0fdf4',
-                      border: '1px solid #bbf7d0',
+                      background: r.status === 'dismissed' ? '#f8fafc' : '#f0fdf4',
+                      border: `1px solid ${r.status === 'dismissed' ? '#e2e8f0' : '#bbf7d0'}`,
                       borderRadius: 8,
-                      padding: '8px 12px',
-                      fontSize: 12,
-                      color: '#166534'
+                      padding: '10px 14px',
+                      fontSize: 13,
+                      color: r.status === 'dismissed' ? '#475569' : '#166534'
                     }}
                   >
-                    <b>Ghi chú xử lý của Quản trị viên:</b> {r.admin_note}
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4, flexWrap: 'wrap' }}>
+                      <b>Phán quyết Admin:</b>
+                      {r.resolution && (
+                        <span style={{
+                          fontSize: 11,
+                          fontWeight: 700,
+                          padding: '2px 8px',
+                          borderRadius: 12,
+                          background: r.resolution === 'confirmed' ? '#fee2e2' : r.resolution === 'rejected' ? '#e0f2fe' : '#f1f5f9',
+                          color: r.resolution === 'confirmed' ? '#991b1b' : r.resolution === 'rejected' ? '#0369a1' : '#475569'
+                        }}>
+                          {r.resolution === 'confirmed' ? '✅ Xác nhận vi phạm' : r.resolution === 'rejected' ? '❌ Bác bỏ khiếu nại' : '⚪ Chưa đủ chứng cứ'}
+                        </span>
+                      )}
+                      {r.penalty_rule_code && (
+                        <span style={{
+                          fontSize: 11,
+                          fontWeight: 700,
+                          padding: '2px 8px',
+                          borderRadius: 12,
+                          background: '#fef2f2',
+                          color: '#b91c1c',
+                          border: '1px solid #fecaca'
+                        }}>
+                          Trừ điểm: {r.penalty_rule_code} ({r.penalty_rule_tier})
+                        </span>
+                      )}
+                    </div>
+                    {r.admin_note && <div><b>Ghi chú:</b> {r.admin_note}</div>}
                   </div>
                 )}
               </div>
@@ -294,7 +377,7 @@ export default function AdminReports() {
         <div className="overlay" onClick={() => setActiveReport(null)}>
           <div
             className="modal"
-            style={{ maxWidth: 520, width: '100%', padding: '24px 28px', borderRadius: 16 }}
+            style={{ maxWidth: 540, width: '100%', padding: '24px 28px', borderRadius: 16 }}
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, borderBottom: '1px solid #f1f5f9', paddingBottom: 8 }}>
@@ -310,9 +393,42 @@ export default function AdminReports() {
               </button>
             </div>
 
-            <div style={{ fontSize: 13, color: '#475569', marginBottom: 14 }}>
-              <div><b>Lý do:</b> <span style={{ color: '#b91c1c' }}>{activeReport.category}</span></div>
-              <div><b>Người gửi:</b> {activeReport.reporter_name} → <b>Bị khiếu nại:</b> {activeReport.target_name}</div>
+            <div style={{ fontSize: 13, color: '#475569', marginBottom: 14, background: '#f8fafc', padding: '10px 14px', borderRadius: 8 }}>
+              <div><b>Lý do:</b> <span style={{ color: '#b91c1c', fontWeight: 600 }}>{activeReport.category}</span></div>
+              <div style={{ marginTop: 4 }}>
+                <b>Người khiếu nại:</b> {activeReport.reporter_name} ➔ <b>Bị phản ánh:</b>{' '}
+                <span style={{ color: '#0f172a', fontWeight: 600 }}>
+                  {activeReport.target_name || activeReport.target_contact}
+                </span>{' '}
+                {(activeReport.target_contact || activeReport.target_phone || activeReport.target_email) && (
+                  <span style={{ color: '#64748b' }}>
+                    ({[activeReport.target_contact, activeReport.target_phone, activeReport.target_email].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ')})
+                  </span>
+                )}
+              </div>
+              {activeReport.job_title && (
+                <div style={{ marginTop: 4 }}>
+                  <b>Công việc liên quan:</b> <span style={{ color: '#0f766e', fontWeight: 700 }}>{activeReport.job_title}</span>
+                </div>
+              )}
+              {activeReport.evidence_url && (
+                <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px dashed #cbd5e1', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <b>Ảnh bằng chứng:</b>
+                  {activeReport.evidence_url.startsWith('data:image/') || /\.(jpg|jpeg|png|webp|gif)($|\?)/i.test(activeReport.evidence_url) ? (
+                    <button
+                      type="button"
+                      onClick={() => setViewingEvidence(activeReport.evidence_url)}
+                      style={{ border: 'none', background: '#e0f2fe', color: '#0369a1', fontWeight: 700, cursor: 'pointer', padding: '2px 8px', borderRadius: 4, fontSize: 12 }}
+                    >
+                      📸 Xem ảnh phóng to ↗
+                    </button>
+                  ) : (
+                    <a href={activeReport.evidence_url} target="_blank" rel="noreferrer" style={{ color: '#0f766e', fontWeight: 600 }}>
+                      🔗 Mở liên kết ↗
+                    </a>
+                  )}
+                </div>
+              )}
             </div>
 
             <div style={{ marginBottom: 14 }}>
@@ -324,20 +440,119 @@ export default function AdminReports() {
                 onChange={(e) => setTargetStatus(e.target.value)}
                 style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14, background: '#fff' }}
               >
+                <option value="resolved">🟢 Đã giải quyết (Đưa ra phán quyết chính thức)</option>
                 <option value="reviewing">🔵 Đang xem xét & xác minh hai bên</option>
-                <option value="resolved">🟢 Đã giải quyết (Đưa ra kết luận thỏa đáng)</option>
                 <option value="dismissed">⚪ Bác bỏ khiếu nại (Không đủ căn cứ / Hủy)</option>
                 <option value="open">🟡 Chờ tiếp nhận</option>
               </select>
             </div>
 
+            {targetStatus === 'resolved' && (
+              <>
+                <div style={{ marginBottom: 14 }}>
+                  <label style={{ fontSize: 13, fontWeight: 700, display: 'block', marginBottom: 6, color: '#0f172a' }}>
+                    ⚖️ Kết luận phán quyết của Quản trị viên:
+                  </label>
+                  <select
+                    value={resolution}
+                    onChange={(e) => setResolution(e.target.value)}
+                    style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14, background: '#fff' }}
+                  >
+                    <option value="confirmed">✅ Xác nhận vi phạm (Áp dụng chế tài trừ điểm uy tín)</option>
+                    <option value="rejected">❌ Bác bỏ khiếu nại (Người bị phản ánh không có lỗi)</option>
+                    <option value="insufficient">⚪ Chưa đủ căn cứ (Hòa giải hai bên / Không trừ điểm)</option>
+                  </select>
+                </div>
+
+                {activeReport.category === 'no_show_dispute' ? (
+                  <div style={{
+                    background: '#eff6ff',
+                    border: '1px solid #bfdbfe',
+                    borderRadius: 8,
+                    padding: '10px 14px',
+                    marginBottom: 14,
+                    fontSize: 12,
+                    lineHeight: 1.5
+                  }}>
+                    <strong style={{ color: '#1e40af' }}>Quy chế giải quyết tranh chấp vắng mặt:</strong>
+                    {resolution === 'confirmed' ? (
+                      <p style={{ color: '#b91c1c', margin: '4px 0 0' }}>
+                        Xác nhận Worker vắng mặt thật mà không có lý do chính đáng. Ca làm chuyển thành <b>no_show</b>, Worker bị trừ 15 điểm (BR-REP-04).
+                      </p>
+                    ) : resolution === 'rejected' ? (
+                      <p style={{ color: '#0f766e', margin: '4px 0 0' }}>
+                        Xác định NTD báo vắng mặt sai. Hệ thống sẽ <strong>tự động phạt NTD -10 điểm (BR-REP-12)</strong> và <strong>ghi nhận hoàn thành ca (+2 điểm) cho Người lao động</strong>.
+                      </p>
+                    ) : (
+                      <p style={{ color: '#475569', margin: '4px 0 0' }}>
+                        Chưa đủ căn cứ xác minh. Đơn ứng tuyển giữ nguyên và không trừ điểm hai bên.
+                      </p>
+                    )}
+                  </div>
+                ) : resolution === 'confirmed' ? (
+                  <div style={{ marginBottom: 14 }}>
+                    <label style={{ fontSize: 13, fontWeight: 700, display: 'block', marginBottom: 6, color: '#b91c1c' }}>
+                      🔨 Chọn chế tài trừ điểm uy tín (Áp dụng cho {activeReport.target_name || 'đối tượng vi phạm'}):
+                    </label>
+                    <select
+                      value={penaltyRule}
+                      onChange={(e) => setPenaltyRule(e.target.value)}
+                      style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #f87171', fontSize: 13, background: '#fff' }}
+                    >
+                      {activeReport.target_role === 'worker' ? (
+                        <>
+                          <optgroup label="Chế tài Người lao động vi phạm:">
+                            <option value="BR-REP-04:first">BR-REP-04 (Bùng ca lần 1): Bùng ca không đến làm (-15 điểm)</option>
+                            <option value="BR-REP-04:repeat">BR-REP-04 (Bùng ca tái diễn): Bùng ca lần 2 trở lên (-25 điểm)</option>
+                            <option value="BR-REP-06:minor">BR-REP-06 (Vi phạm nhẹ): Đến muộn, thái độ thiếu hợp tác (-10 điểm)</option>
+                            <option value="BR-REP-06:major">BR-REP-06 (Vi phạm nặng): Bỏ về giữa ca, làm hư hỏng đồ (-25 điểm)</option>
+                            <option value="BR-REP-06:severe">BR-REP-06 (Rất nghiêm trọng): Gian lận, giả mạo thông tin (-50 điểm)</option>
+                          </optgroup>
+                        </>
+                      ) : activeReport.target_role === 'employer' ? (
+                        <>
+                          <optgroup label="Chế tài Nhà tuyển dụng vi phạm:">
+                            <option value="BR-REP-10:unpaid">BR-REP-10 (Bùng lương): Không trả hoặc trả thiếu tiền công (-30 điểm)</option>
+                            <option value="BR-REP-10:late">BR-REP-10 (Chậm trả): Chậm thanh toán tiền công quá 24h (-10 điểm)</option>
+                            <option value="BR-REP-11:illegal_fee">BR-REP-11 (Thu phí trái phép): Bắt đặt cọc / thu tiền môi giới (-30 điểm)</option>
+                            <option value="BR-REP-11:misleading">BR-REP-11 (Sai sự thật): Mô tả công việc sai lệch thực tế (-10 điểm)</option>
+                            <option value="BR-REP-09:lt4h">BR-REP-09 (Hủy ca gấp): Hủy ca sát giờ sau khi đã nhận người (-15 điểm)</option>
+                            <option value="BR-REP-12:default">BR-REP-12 (Báo sai): Báo vắng mặt sai sự thật cho NLĐ (-10 điểm)</option>
+                          </optgroup>
+                        </>
+                      ) : (
+                        <>
+                          <optgroup label="Chế tài Người lao động vi phạm:">
+                            <option value="BR-REP-04:first">BR-REP-04 (Bùng ca lần 1): Bùng ca không đến làm (-15 điểm)</option>
+                            <option value="BR-REP-04:repeat">BR-REP-04 (Bùng ca tái diễn): Bùng ca tái phạm (-25 điểm)</option>
+                            <option value="BR-REP-06:minor">BR-REP-06 (Vi phạm nhẹ): Đến muộn, thái độ kém (-10 điểm)</option>
+                            <option value="BR-REP-06:major">BR-REP-06 (Vi phạm nặng): Bỏ ca, gây thiệt hại (-25 điểm)</option>
+                            <option value="BR-REP-06:severe">BR-REP-06 (Nghiêm trọng): Gian lận, giả mạo (-50 điểm)</option>
+                          </optgroup>
+                          <optgroup label="Chế tài Nhà tuyển dụng vi phạm:">
+                            <option value="BR-REP-10:unpaid">BR-REP-10 (Bùng lương): Không trả lương cho NLĐ (-30 điểm)</option>
+                            <option value="BR-REP-10:late">BR-REP-10 (Chậm trả): Chậm trả công quá 24h (-10 điểm)</option>
+                            <option value="BR-REP-11:illegal_fee">BR-REP-11 (Thu tiền cọc): Thu phí trái quy định (-30 điểm)</option>
+                            <option value="BR-REP-11:misleading">BR-REP-11 (Sai sự thật): Tin tuyển dụng sai sự thật (-10 điểm)</option>
+                            <option value="BR-REP-09:lt4h">BR-REP-09 (Hủy gấp): Hủy ca sát giờ (-15 điểm)</option>
+                            <option value="BR-REP-12:default">BR-REP-12 (Báo sai): Báo vắng mặt sai (-10 điểm)</option>
+                          </optgroup>
+                        </>
+                      )}
+                      <option value="none">⚪ Không trừ điểm (Chỉ cảnh cáo / Nhắc nhở hai bên)</option>
+                    </select>
+                  </div>
+                ) : null}
+              </>
+            )}
+
             <div style={{ marginBottom: 18 }}>
               <label style={{ fontSize: 13, fontWeight: 700, display: 'block', marginBottom: 6, color: '#334155' }}>
-                Ghi chú & Lời phản hồi gửi người dùng:
+                Ghi chú & Lời phản hồi gửi các bên:
               </label>
               <textarea
                 rows={4}
-                placeholder="Nhập kết quả xử lý, biện pháp giải quyết hoặc hướng dẫn hòa giải. Lời nhắn này sẽ được gửi trực tiếp đến chuông thông báo của người khiếu nại..."
+                placeholder="Nhập kết quả xử lý, lý do phán quyết hoặc biện pháp giải quyết. Thông báo này sẽ gửi trực tiếp đến hộp thư của người khiếu nại..."
                 value={adminNote}
                 onChange={(e) => setAdminNote(e.target.value)}
                 style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13, boxSizing: 'border-box' }}
@@ -353,9 +568,75 @@ export default function AdminReports() {
                 onClick={handleSaveProcess}
                 disabled={submitting}
               >
-                {submitting ? 'Đang lưu...' : 'Xác nhận cập nhật'}
+                {submitting ? 'Đang lưu...' : 'Lưu phán quyết'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal phóng to xem ảnh bằng chứng */}
+      {viewingEvidence && (
+        <div
+          className="overlay"
+          onClick={() => setViewingEvidence(null)}
+          style={{
+            zIndex: 1500,
+            background: 'rgba(0,0,0,0.85)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16
+          }}
+        >
+          <div
+            style={{
+              position: 'relative',
+              maxWidth: '92vw',
+              maxHeight: '92vh',
+              background: '#0f172a',
+              borderRadius: 14,
+              padding: 16,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5)'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, color: '#fff' }}>
+              <span style={{ fontSize: 15, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span>📸</span> Ảnh chụp bằng chứng khiếu nại của người dùng
+              </span>
+              <button
+                type="button"
+                onClick={() => setViewingEvidence(null)}
+                style={{
+                  border: 'none',
+                  background: '#334155',
+                  color: '#fff',
+                  borderRadius: '50%',
+                  width: 32,
+                  height: 32,
+                  cursor: 'pointer',
+                  fontWeight: 700,
+                  fontSize: 14
+                }}
+              >
+                ✕
+              </button>
+            </div>
+            <img
+              src={viewingEvidence}
+              alt="Bằng chứng khiếu nại"
+              style={{
+                maxWidth: '88vw',
+                maxHeight: '80vh',
+                objectFit: 'contain',
+                borderRadius: 8,
+                background: '#000'
+              }}
+            />
           </div>
         </div>
       )}

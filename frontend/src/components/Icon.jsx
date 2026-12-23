@@ -1,6 +1,6 @@
 import React from 'react';
 
-export function Icon({ name, size = 18 }) {
+export function Icon({ name, size = 18, style, className, ...rest }) {
   const paths = {
     search: 'M11 19a8 8 0 1 1 0-16 8 8 0 0 1 0 16Zm6-2 4 4',
     map: 'M9 18 3 21V6l6-3 6 3 6-3v15l-6 3-6-3Zm0-15v15m6-12v15',
@@ -19,6 +19,9 @@ export function Icon({ name, size = 18 }) {
     close: 'M6 6l12 12M18 6 6 18',
     home: 'M3 10.5 12 3l9 7.5V21H3v-10.5Z',
     clock: 'M12 7v5l3 2',
+    calendar: 'M8 2v4m8-2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',
+    sliders: 'M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M1 14h6m2-6h6m2 8h6',
+    refresh: 'M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5',
     logout: 'M10 17l5-5-5-5m5 5H3m13-7h3v14h-3'
   };
 
@@ -32,6 +35,9 @@ export function Icon({ name, size = 18 }) {
       strokeWidth="1.9"
       strokeLinecap="round"
       strokeLinejoin="round"
+      style={style}
+      className={className}
+      {...rest}
     >
       <path d={paths[name] || paths.check} />
     </svg>

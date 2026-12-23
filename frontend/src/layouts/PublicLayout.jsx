@@ -18,8 +18,7 @@ export default function PublicLayout({ children }) {
   const isActive = (path) => location.pathname === path;
 
   const onLogout = () => {
-    handleLogout();
-    navigate('/');
+    handleLogout('/');
   };
 
   return (
